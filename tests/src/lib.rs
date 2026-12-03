@@ -1,6 +1,6 @@
 //! LiteSVM harness for Guard: the program, a Molpha `Registry` account at its canonical PDA
 //! holding five test node keys, an aggregate-Schnorr signer for those keys, the published
-//! templates from `vectors/render.json`, and a "venue" made of plain token transfers.
+//! templates from `vectors/render.v1.json` (format v1), and a "venue" made of plain token transfers.
 
 #![allow(clippy::result_large_err, clippy::too_many_arguments)]
 
@@ -267,7 +267,7 @@ impl Env {
         let policy = policy_pda(&owner.pubkey(), 1);
         let vault = vault_pda(&policy);
 
-        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(root("vectors/render.json")).unwrap()).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(root("vectors/render.v1.json")).unwrap()).unwrap();
         let templates = v["templates"].as_array().unwrap().iter().map(|t| hex::decode(t["bodyHex"].as_str().unwrap()).unwrap()).collect();
 
         let mut env = Env { svm, admin, owner, agent, maker, registry, policy, vault, templates };

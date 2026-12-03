@@ -13,10 +13,11 @@
   },
   "dependencies": {
     "@molpha/sdk": "0.3.0-dev-20261124130441",
-    "@noble/hashes": "2.4.0"
+    "@noble/hashes": "2.4.0",
+    "@solana/addresses": "8.6.0"
   },
   "devDependencies": {
-    "typescript": "5.9.3",
-    "@types/node": "24.10.1"
+    "@types/node": "24.10.1",
+    "typescript": "5.9.3"
   }
 }

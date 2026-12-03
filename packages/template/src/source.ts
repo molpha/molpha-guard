@@ -11,10 +11,10 @@
 // Each rescale rounds against a pass: a value on the "trade is worth" side rounds up, a value on the
 // "agent receives" side rounds down.
 
-import { Slot, type Shape } from "./slots.ts";
+import { type Shape, type SlotRef, Var } from "./slots.ts";
 
 type Obj = Record<string, unknown>;
-export type SlotText = (s: Slot) => string;
+export type SlotText = (s: SlotRef) => string;
 
 const CG = "https://pro-api.coingecko.com";
 const HEADERS = { accept: "application/json", "x-cg-pro-api-key": "{{secret.CG_KEY}}" };
@@ -34,19 +34,19 @@ const outcome = (stale: Obj, thin: Obj, big: Obj, unfair: Obj): Obj =>
 
 // Aggregate-first: /simple/token_price for both mints, read as JSON numbers.
 function aggSource(v: SlotText): Obj {
-  const f = (mint: Slot, key: string): Obj => ({ path: `$['${v(mint)}'].${key}` });
+  const f = (mint: SlotRef, key: string): Obj => ({ path: `$['${v(mint)}'].${key}` });
   // pin sits on the "trade is worth" side of every rule, pout only on the "agent receives" side.
   const pin = rescale(ref("cg.pin"), PRICE_SCALE_AGG, "up");
   const pout = rescale(ref("cg.pout"), PRICE_SCALE_AGG, "down");
   const minV = (): Obj => op("min", ref("cg.vin"), ref("cg.vout"));
-  const stale = op("lt", op("add", op("min", ref("cg.tin"), ref("cg.tout")), cnst(v(Slot.MaxAgeS))), ref("$ts"));
-  const thin = op("lt", minV(), cnst(v(Slot.MinVolumeUsd)));
+  const stale = op("lt", op("add", op("min", ref("cg.tin"), ref("cg.tout")), cnst(v(Var.MaxAgeS))), ref("$ts"));
+  const thin = op("lt", minV(), cnst(v(Var.MinVolumeUsd)));
   const big = op(
     "or",
-    op("gt", op("mul", cnst(v(Slot.InTokens)), pin), cnst(v(Slot.MaxTradeUsd))),
-    op("gt", op("mul", cnst(v(Slot.InTokens1e4)), pin), op("mul", cnst(v(Slot.MaxSizeBpsVolume)), minV())),
+    op("gt", op("mul", cnst(v(Var.InTokens)), pin), cnst(v(Var.MaxTradeUsd))),
+    op("gt", op("mul", cnst(v(Var.InTokens1e4)), pin), op("mul", cnst(v(Var.MaxSizeBpsVolume)), minV())),
   );
-  const unfair = op("lt", op("mul", cnst(v(Slot.MinOutTokens1e4)), pout), op("mul", cnst(v(Slot.InTokensK)), pin));
+  const unfair = op("lt", op("mul", cnst(v(Var.MinOutTokens1e4)), pout), op("mul", cnst(v(Var.InTokensK)), pin));
   return {
     v: "1",
     inputs: {
@@ -54,19 +54,19 @@ function aggSource(v: SlotText): Obj {
         kind: "http",
         read: {
           method: "GET",
-          url: `${CG}/api/v3/simple/token_price/solana?contract_addresses=${v(Slot.InMint)},${v(Slot.OutMint)}&vs_currencies=usd&include_last_updated_at=true&include_24hr_vol=true&precision=full`,
+          url: `${CG}/api/v3/simple/token_price/solana?contract_addresses=${v(Var.InMint)},${v(Var.OutMint)}&vs_currencies=usd&include_last_updated_at=true&include_24hr_vol=true&precision=full`,
           headers: HEADERS,
           body: null,
         },
         decode: {
           format: "json",
           fields: {
-            pin: f(Slot.InMint, "usd"),
-            pout: f(Slot.OutMint, "usd"),
-            vin: f(Slot.InMint, "usd_24h_vol"),
-            vout: f(Slot.OutMint, "usd_24h_vol"),
-            tin: f(Slot.InMint, "last_updated_at"),
-            tout: f(Slot.OutMint, "last_updated_at"),
+            pin: f(Var.InMint, "usd"),
+            pout: f(Var.OutMint, "usd"),
+            vin: f(Var.InMint, "usd_24h_vol"),
+            vout: f(Var.OutMint, "usd_24h_vol"),
+            tin: f(Var.InMint, "last_updated_at"),
+            tout: f(Var.OutMint, "last_updated_at"),
           },
         },
       },
@@ -85,8 +85,8 @@ function poolSource(shape: Shape, v: SlotText): Obj {
   const yIsQ = shape === "pool_xin_yq" || shape === "pool_xout_yq";
 
   const aggFields: Obj = {
-    pq: { path: `$['${v(Slot.QMint)}'].usd` },
-    tq: { path: `$['${v(Slot.QMint)}'].last_updated_at` },
+    pq: { path: `$['${v(Var.QMint)}'].usd` },
+    tq: { path: `$['${v(Var.QMint)}'].last_updated_at` },
   };
   // Rounding against a pass. X sold: pQ values what is sold (up), pY and r what is bought (down).
   // X bought: pY and r value what is sold (up), pQ what is bought (down).
@@ -96,14 +96,14 @@ function poolSource(shape: Shape, v: SlotText): Obj {
   let pyRaw = ref("cg.pq");
   let tMin = ref("cg.tq");
   const asserts: Obj[] = [op("gt", pqRaw, cnst("0"))];
-  let mints = v(Slot.QMint);
+  let mints = v(Var.QMint);
   if (!yIsQ) {
-    aggFields.py = { path: `$['${v(Slot.YMint)}'].usd` };
-    aggFields.ty = { path: `$['${v(Slot.YMint)}'].last_updated_at` };
+    aggFields.py = { path: `$['${v(Var.YMint)}'].usd` };
+    aggFields.ty = { path: `$['${v(Var.YMint)}'].last_updated_at` };
     pyRaw = ref("cg.py");
     tMin = op("min", ref("cg.tq"), ref("cg.ty"));
     asserts.push(op("gt", pyRaw, cnst("0")));
-    mints = `${v(Slot.QMint)},${v(Slot.YMint)}`;
+    mints = `${v(Var.QMint)},${v(Var.YMint)}`;
   }
   const rRaw = num(ref("pool.r"));
   const res = num(ref("pool.res"));
@@ -117,14 +117,14 @@ function poolSource(shape: Shape, v: SlotText): Obj {
 
   const stale = op(
     "or",
-    op("lt", op("add", tMin, cnst(v(Slot.MaxAgeS))), ref("$ts")),
-    op("lt", op("add", num(ref("pool.b1")), num(ref("pool.s1"))), cnst(v(Slot.MinTx1h))),
+    op("lt", op("add", tMin, cnst(v(Var.MaxAgeS))), ref("$ts")),
+    op("lt", op("add", num(ref("pool.b1")), num(ref("pool.s1"))), cnst(v(Var.MinTx1h))),
   );
-  const thin = op("lt", res, cnst(v(Slot.MinReserveUsd)));
-  const capUsd = op("min", cnst(v(Slot.MaxTradeUsd)), op("mul", cnst(v(Slot.MaxSizeReserveFrac)), res));
-  const cIn = cnst(v(Slot.InTokens));
-  const cInK = cnst(v(Slot.InTokensK));
-  const cOut4 = cnst(v(Slot.MinOutTokens1e4));
+  const thin = op("lt", res, cnst(v(Var.MinReserveUsd)));
+  const capUsd = op("min", cnst(v(Var.MaxTradeUsd)), op("mul", cnst(v(Var.MaxSizeReserveFrac)), res));
+  const cIn = cnst(v(Var.InTokens));
+  const cInK = cnst(v(Var.InTokensK));
+  const cOut4 = cnst(v(Var.MinOutTokens1e4));
   const big = xIn ? op("gt", op("mul", cIn, pq), op("mul", capUsd, r)) : op("gt", op("mul", cIn, py), capUsd);
   const unfair = xIn
     ? op("lt", op("mul", op("mul", cOut4, py), r), op("mul", cInK, pq))
@@ -147,15 +147,15 @@ function poolSource(shape: Shape, v: SlotText): Obj {
         kind: "http",
         read: {
           method: "GET",
-          url: `${CG}/api/v3/onchain/networks/solana/pools/${v(Slot.PoolAddr)}`,
+          url: `${CG}/api/v3/onchain/networks/solana/pools/${v(Var.PoolAddr)}`,
           headers: HEADERS,
           body: null,
         },
         decode: {
           format: "text",
           fields: {
-            r: { regex: `(?s)"${v(Slot.RatioField)}":"([0-9]+(?:\\.[0-9]{1,27})?)[0-9]*".*"base_token":\\{"data":\\{"id":"solana_${v(Slot.BaseMint)}"` },
-            res: { regex: `(?s)"reserve_in_usd":"([0-9]+)[.0-9]*".*"quote_token":\\{"data":\\{"id":"solana_${v(Slot.QuoteMint)}"` },
+            r: { regex: `(?s)"${v(Var.RatioField)}":"([0-9]+(?:\\.[0-9]{1,27})?)[0-9]*".*"base_token":\\{"data":\\{"id":"solana_${v(Var.BaseMint)}"` },
+            res: { regex: `(?s)"reserve_in_usd":"([0-9]+)[.0-9]*".*"quote_token":\\{"data":\\{"id":"solana_${v(Var.QuoteMint)}"` },
             b1: { regex: `"h1":\\{"buys":([0-9]+),` },
             s1: { regex: `"h1":\\{"buys":[0-9]+,"sells":([0-9]+),` },
           },

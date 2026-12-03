@@ -1,4 +1,4 @@
-//! The program's renderer against `vectors/render.json`, the same file the TypeScript generator
+//! The program's renderer against `vectors/render.v1.json` (frozen template format v1; the program moves to v2 next), the same file the TypeScript generator
 //! writes and the Go renderer asserts.
 
 use molpha_guard::render::{self, Pin, Request, Thresholds};
@@ -36,7 +36,7 @@ fn shape_id(s: &str) -> u8 {
 
 #[test]
 fn renders_every_vector() {
-    let raw = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../vectors/render.json")).unwrap();
+    let raw = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../vectors/render.v1.json")).unwrap();
     let v: Value = serde_json::from_str(&raw).unwrap();
 
     let mut bodies: Vec<Vec<u8>> = vec![Vec::new(); 5];
