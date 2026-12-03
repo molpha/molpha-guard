@@ -1,0 +1,34 @@
+[package]
+name = "molpha_guard"
+version = "0.1.0"
+description = "Molpha Guard: a vault lends a swap's input only against a Molpha attestation of a fair price"
+edition = "2021"
+license = "Apache-2.0"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "molpha_guard"
+
+[features]
+default = []
+cpi = ["no-entrypoint"]
+no-entrypoint = []
+no-idl = []
+no-log-ix-name = []
+idl-build = ["anchor-lang/idl-build", "anchor-spl/idl-build", "molpha-verifier/idl-build"]
+anchor-debug = []
+custom-heap = []
+custom-panic = []
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("solana"))'] }
+
+[dependencies]
+# crates.io only: the published 0.4.0 bakes in the MoLFzbM program ID for its Registry owner check.
+molpha-verifier = { version = "=0.4.0", features = ["anchor"] }
+anchor-lang = { version = "1.2.1", features = ["init-if-needed"] }
+anchor-spl = { version = "1.2.1", default-features = false, features = ["solana-v3", "token", "token_2022"] }
+solana-keccak-hasher = { version = "3.1.0", features = ["sha3"] }
+
+[dev-dependencies]
+serde_json = "1"

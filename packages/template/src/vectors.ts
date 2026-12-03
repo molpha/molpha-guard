@@ -1,0 +1,136 @@
+// Deterministic vectors shared by the TS, Go and Rust renderers. scripts/vectors.ts writes them to
+// vectors/render.json; a test checks the file is current.
+
+import { keccak_256 } from "@noble/hashes/sha3.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
+import { SHAPES, type Shape } from "./slots.ts";
+import { encodeTemplate, generateTemplate, render } from "./template.ts";
+import { type Decimals, type Policy, type PoolPin, type Request, shapeOf, slotValues } from "./values.ts";
+
+const B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+export function base58(bytes: Uint8Array): string {
+  let n = 0n;
+  for (const b of bytes) n = n * 256n + BigInt(b);
+  let s = "";
+  while (n > 0n) {
+    s = B58[Number(n % 58n)] + s;
+    n /= 58n;
+  }
+  for (const b of bytes) {
+    if (b !== 0) break;
+    s = "1" + s;
+  }
+  return s;
+}
+
+// xorshift64*, so the vectors do not depend on Math.random.
+function rng(seed: bigint) {
+  let x = seed;
+  const M = (1n << 64n) - 1n;
+  const next = () => {
+    x ^= x >> 12n;
+    x ^= (x << 25n) & M;
+    x ^= x >> 27n;
+    return (x * 2685821657736338717n) & M;
+  };
+  return {
+    u64: next,
+    int: (lo: number, hi: number) => lo + Number(next() % BigInt(hi - lo + 1)),
+    pick: <T>(a: readonly T[]) => a[Number(next() % BigInt(a.length))],
+  };
+}
+
+export interface Vector {
+  name: string;
+  shape: Shape;
+  request: { inMint: string; outMint: string; inAmount: string; minOut: string };
+  decimals: Decimals;
+  policy: Policy;
+  pin: PoolPin | null;
+  slots: Record<string, string>;
+  canonical: string;
+  sourceId: string;
+}
+
+export function makeVectors() {
+  const r = rng(0x9e3779b97f4a7c15n);
+  // Real mints plus random keys; leading zero bytes give the short base58 forms.
+  const key = (): string => {
+    const b = new Uint8Array(32);
+    const zeros = r.int(0, 3) === 0 ? r.int(1, 3) : 0;
+    for (let i = zeros; i < 32; i++) b[i] = Number(r.u64() & 0xffn);
+    return base58(b);
+  };
+  const real = [
+    "So11111111111111111111111111111111111111112",
+    "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+    "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
+    "7u5N2a6aRjL3EpmvFp5LL7dNBHqeC6EAhZ6MMsUspump",
+    "11111111111111111111111111111111", // all-zero key: the shortest base58 form
+  ];
+  const mint = () => (r.int(0, 2) === 0 ? r.pick(real) : key());
+  const amount = (): bigint => {
+    const k = r.int(0, 5);
+    if (k === 0) return (1n << 64n) - 1n;
+    if (k === 1) return 1n;
+    return (r.u64() % 10n ** BigInt(r.int(1, 19))) + 1n;
+  };
+  const policy = (): Policy => ({
+    maxDeviationBps: r.pick([0, 1, 150, 9999, r.int(0, 9999)]),
+    maxTradeUsd: r.pick([0, 1000, 4294967295, r.int(0, 4294967295)]),
+    maxRefAgeS: r.pick([0, 60, 65535, r.int(0, 65535)]),
+    minVolumeUsd: r.pick([0, 1_000_000, 4294967295, r.int(0, 4294967295)]),
+    maxSizeBpsVolume: r.pick([0, 10, 65535, r.int(0, 65535)]),
+    minReserveUsd: r.pick([0, 50_000, 4294967295, r.int(0, 4294967295)]),
+    maxSizeBpsReserve: r.pick([0, 1, 200, 10000, 65535, r.int(0, 65535)]),
+    minTx1h: r.pick([0, 10, 4294967295, r.int(0, 4294967295)]),
+  });
+  const decimals = (): Decimals => ({ in: r.pick([0, 5, 6, 8, 9, r.int(0, 9)]), out: r.pick([0, 5, 6, 8, 9, r.int(0, 9)]) });
+
+  const templates = SHAPES.map((s) => {
+    const body = encodeTemplate(generateTemplate(s));
+    return { shape: s, bodyHex: bytesToHex(body), keccak: "0x" + bytesToHex(keccak_256(body)) };
+  });
+
+  const cases: Vector[] = [];
+  for (const shape of SHAPES) {
+    for (let i = 0; i < 12; i++) {
+      let req: Request;
+      let pin: PoolPin | undefined;
+      const a = mint();
+      let b = mint();
+      while (b === a) b = key();
+      if (shape === "agg") {
+        req = { inMint: a, outMint: b, inAmount: amount(), minOut: amount() };
+      } else {
+        const x = a;
+        const q = b;
+        let y = q;
+        if (shape.endsWith("_y")) {
+          y = key();
+        }
+        const xBase = r.int(0, 1) === 0;
+        pin = { unlisted: x, pool: key(), base: xBase ? x : q, quote: xBase ? q : x };
+        const xIn = shape.startsWith("pool_xin");
+        req = { inMint: xIn ? x : y, outMint: xIn ? y : x, inAmount: amount(), minOut: amount() };
+      }
+      if (shapeOf(req, pin) !== shape) throw new Error("vector shape mismatch");
+      const d = decimals();
+      const p = policy();
+      const slots = slotValues(shape, req, d, p, pin);
+      const canonical = render(generateTemplate(shape), slots);
+      cases.push({
+        name: `${shape}-${i}`,
+        shape,
+        request: { inMint: req.inMint, outMint: req.outMint, inAmount: req.inAmount.toString(), minOut: req.minOut.toString() },
+        decimals: d,
+        policy: p,
+        pin: pin ?? null,
+        slots: Object.fromEntries(Object.entries(slots).sort(([x], [y]) => Number(x) - Number(y))),
+        canonical,
+        sourceId: "0x" + bytesToHex(keccak_256(new TextEncoder().encode(canonical))),
+      });
+    }
+  }
+  return { comment: "Generated by packages/template (pnpm vectors). Do not edit.", templates, cases };
+}

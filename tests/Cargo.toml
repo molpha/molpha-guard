@@ -1,0 +1,33 @@
+[package]
+name = "guard-tests"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "LiteSVM tests: Guard against a test Molpha registry signed with known keys"
+autotests = false
+
+[lib]
+name = "guard_tests"
+path = "src/lib.rs"
+
+[[test]]
+name = "suite"
+path = "tests/suite.rs"
+
+[dependencies]
+molpha_guard = { path = "../programs/molpha_guard", features = ["no-entrypoint"] }
+molpha-verifier = { version = "=0.4.0", features = ["anchor"] }
+anchor-lang = "=1.2.1"
+litesvm = "0.17.0"
+solana-account = "4.7"
+solana-keypair = "3.1"
+solana-message = "4.6"
+solana-signer = "3.0"
+solana-transaction = "4.3"
+solana-transaction-error = "3.4"
+solana-instruction-error = "2.4"
+solana-keccak-hasher = { version = "3.1.0", features = ["sha3"] }
+libsecp256k1 = "0.7.2"
+serde_json = "1"
+hex = "0.4"

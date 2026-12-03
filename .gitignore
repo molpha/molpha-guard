@@ -1,0 +1,10 @@
+# Day-1 research harness and findings: local only.
+day1/
+.env
+*.env
+node_modules/
+dist/
+target/
+.anchor/
+test-ledger/
+*.tsbuildinfo

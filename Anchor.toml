@@ -1,0 +1,20 @@
+[toolchain]
+anchor_version = "1.2.1"
+package_manager = "pnpm"
+
+[features]
+resolution = true
+skip-lint = false
+
+[programs.localnet]
+molpha_guard = "GHdJWu8oah7ALUKpbPwLHrbksYTd9KdNcjZ1BCsosVgg"
+
+[programs.devnet]
+molpha_guard = "GHdJWu8oah7ALUKpbPwLHrbksYTd9KdNcjZ1BCsosVgg"
+
+[provider]
+cluster = "localnet"
+wallet = "~/.config/solana/id.json"
+
+[scripts]
+test = "cargo test -p guard-tests"
