@@ -1,74 +1,73 @@
 //! Rebuilds a check source from a published template: the third renderer beside
 //! `packages/template` (TypeScript) and `go/guardcheck`. `vectors/render.json` holds all three to
-//! the same bytes. Pure code over byte arrays, so host tests run it directly.
+//! the same bytes. Pure code over byte arrays, so host tests run it directly. Nothing here names a
+//! data provider: a family's templates carry it, and the request, a policy entry's params and a
+//! curated hint fill them (spec v0.2 section 8).
 //!
-//! Template body: `"MGT1" | u8 shape | u16 LE part count | parts`, where a part is
-//! `0, u16 LE len, bytes` (literal) or `1, u8 slot id` (slot).
+//! Template body (format v2):
+//! `"MGT2" | u16 LE family | u8 variant | u8 hint_side | u8 other_rel | u16 LE part count | parts`,
+//! where a part is `0, u16 LE len, bytes` (literal) or `1, u8 slot type, u8 arg` (slot).
 
 use solana_keccak_hasher::hashv;
 
-pub const SHAPE_AGG: u8 = 0;
-pub const SHAPE_POOL_XIN_YQ: u8 = 1;
-pub const SHAPE_POOL_XIN_Y: u8 = 2;
-pub const SHAPE_POOL_XOUT_YQ: u8 = 3;
-pub const SHAPE_POOL_XOUT_Y: u8 = 4;
+pub const MAGIC: &[u8; 4] = b"MGT2";
+pub const HEADER_LEN: usize = 11;
 
-pub const SLOT_IN_MINT: u8 = 1;
-pub const SLOT_OUT_MINT: u8 = 2;
-pub const SLOT_Q_MINT: u8 = 3;
-pub const SLOT_Y_MINT: u8 = 4;
-pub const SLOT_POOL_ADDR: u8 = 5;
-pub const SLOT_BASE_MINT: u8 = 6;
-pub const SLOT_QUOTE_MINT: u8 = 7;
-pub const SLOT_RATIO_FIELD: u8 = 8;
-pub const SLOT_IN_TOKENS: u8 = 9;
-pub const SLOT_IN_TOKENS_1E4: u8 = 10;
-pub const SLOT_IN_TOKENS_K: u8 = 11;
-pub const SLOT_MIN_OUT_TOKENS_1E4: u8 = 12;
-pub const SLOT_MAX_AGE_S: u8 = 13;
-pub const SLOT_MIN_VOLUME_USD: u8 = 14;
-pub const SLOT_MAX_SIZE_BPS_VOLUME: u8 = 15;
-pub const SLOT_MAX_TRADE_USD: u8 = 16;
-pub const SLOT_MIN_RESERVE_USD: u8 = 17;
-pub const SLOT_MAX_SIZE_RESERVE_FRAC: u8 = 18;
-pub const SLOT_MIN_TX_1H: u8 = 19;
-pub const SLOT_MAX: u8 = 19;
+/// Slot types, as in packages/template/src/slots.ts. Ids are part of the account format.
+pub const SLOT_MINT_IN: u8 = 1; // base58 of the in mint (after a devnet alias)
+pub const SLOT_MINT_OUT: u8 = 2; // base58 of the out mint
+pub const SLOT_MINT_OTHER: u8 = 3; // base58 of the side that is not the hinted mint
+pub const SLOT_HINT_COUNTER: u8 = 4; // base58 of hint.counter
+pub const SLOT_HINT_KEY: u8 = 5; // arg i (0..3): base58 of hint.keys[i]
+pub const SLOT_HINT_TEXT: u8 = 6; // arg i (0..1): hint.texts[i]
+pub const SLOT_AMOUNT_IN: u8 = 7; // arg m: in_amount / 10^dec x {1, 10^4, 10^4 - p0}[m]
+pub const SLOT_MIN_OUT: u8 = 8; // arg m: min_out / 10^dec x {1, 10^4}[m]
+pub const SLOT_PARAM: u8 = 9; // arg index<<4 | scale: params[index] / 10^scale
+
+/// Which request mint a hinted template's hint is for.
+pub const HINT_NONE: u8 = 0;
+pub const HINT_IN: u8 = 1;
+pub const HINT_OUT: u8 = 2;
+/// How the other mint relates to the hint's counter.
+pub const OTHER_ANY: u8 = 0;
+pub const OTHER_IS_COUNTER: u8 = 1;
+pub const OTHER_NOT_COUNTER: u8 = 2;
 
 /// The largest mint decimals the sources' 36-digit scale budget allows.
 pub const MAX_DECIMALS: u8 = 9;
-pub const MAGIC: &[u8; 4] = b"MGT1";
+/// Hint texts go inside JSON strings and regexes: at most 32 letters, digits or underscores.
+pub const MAX_HINT_TEXT: usize = 32;
+
+/// A policy entry's thresholds: p0 max_deviation_bps (< 10000), p1 max_trade_usd, p2
+/// max_ref_age_s; p3..p7 are the family's own.
+pub type Params = [u32; 8];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RenderError {
     BadTemplate,
     SameMint,
-    BadPin,
-    PinNotForMint,
-    WrongShape,
+    NotApplicable,
+    BadHint,
     Decimals,
     Deviation,
 }
 
-/// Thresholds that the source embeds, with their on-chain widths.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Thresholds {
-    pub max_deviation_bps: u16,
-    pub max_trade_usd: u32,
-    pub max_ref_age_s: u16,
-    pub min_volume_usd: u32,
-    pub max_size_bps_volume: u16,
-    pub min_reserve_usd: u32,
-    pub max_size_bps_reserve: u16,
-    pub min_tx_1h: u32,
+/// A template's header: its family, variant and applicability.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Header {
+    pub family: u16,
+    pub variant: u8,
+    pub hint_side: u8,
+    pub other_rel: u8,
 }
 
-/// A curator's pin of an unlisted mint to one pool.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Pin {
-    pub unlisted: [u8; 32],
-    pub pool: [u8; 32],
-    pub base: [u8; 32],
-    pub quote: [u8; 32],
+/// A curator's facts about one mint for one family.
+#[derive(Debug, Clone, Copy)]
+pub struct Hint<'a> {
+    pub subject: [u8; 32],
+    pub counter: [u8; 32],
+    pub keys: [[u8; 32]; 4],
+    pub texts: [&'a [u8]; 2],
 }
 
 /// The swap the attestation must answer, with the mints as the source names them.
@@ -82,50 +81,82 @@ pub struct Request<'a> {
     pub out_decimals: u8,
 }
 
-/// Aggregate unless one side has a pin, then the pool shape that fits.
-pub fn shape_of(in_mint: &[u8; 32], out_mint: &[u8; 32], pin: Option<&Pin>) -> Result<u8, RenderError> {
-    if in_mint == out_mint {
-        return Err(RenderError::SameMint);
-    }
-    let Some(p) = pin else { return Ok(SHAPE_AGG) };
-    if p.base == p.quote || (p.unlisted != p.base && p.unlisted != p.quote) {
-        return Err(RenderError::BadPin);
-    }
-    let q = if p.unlisted == p.base { &p.quote } else { &p.base };
-    let x_in = *in_mint == p.unlisted;
-    if !x_in && *out_mint != p.unlisted {
-        return Err(RenderError::PinNotForMint);
-    }
-    let y = if x_in { out_mint } else { in_mint };
-    Ok(match (x_in, y == q) {
-        (true, true) => SHAPE_POOL_XIN_YQ,
-        (true, false) => SHAPE_POOL_XIN_Y,
-        (false, true) => SHAPE_POOL_XOUT_YQ,
-        (false, false) => SHAPE_POOL_XOUT_Y,
+pub fn valid_hint_text(t: &[u8]) -> bool {
+    t.len() <= MAX_HINT_TEXT && t.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'_')
+}
+
+fn hinted(slot: u8) -> bool {
+    matches!(slot, SLOT_MINT_OTHER | SLOT_HINT_COUNTER | SLOT_HINT_KEY | SLOT_HINT_TEXT)
+}
+
+fn max_arg(slot: u8) -> Option<u8> {
+    Some(match slot {
+        SLOT_MINT_IN | SLOT_MINT_OUT | SLOT_MINT_OTHER | SLOT_HINT_COUNTER => 0,
+        SLOT_HINT_KEY => 3,
+        SLOT_HINT_TEXT => 1,
+        SLOT_AMOUNT_IN => 2,
+        SLOT_MIN_OUT => 1,
+        SLOT_PARAM => 0x7f,
+        _ => return None,
     })
+}
+
+/// The template's applicability rule for a request and the hint supplied for its hinted side.
+pub fn applies(h: &Header, r: &Request, hint: Option<&Hint>) -> bool {
+    if r.in_mint == r.out_mint {
+        return false;
+    }
+    if h.hint_side == HINT_NONE {
+        return true;
+    }
+    let Some(hint) = hint else { return false };
+    let (hinted_mint, other) = if h.hint_side == HINT_OUT { (r.out_mint, r.in_mint) } else { (r.in_mint, r.out_mint) };
+    if hint.subject != *hinted_mint {
+        return false;
+    }
+    match h.other_rel {
+        OTHER_IS_COUNTER => *other == hint.counter,
+        OTHER_NOT_COUNTER => *other != hint.counter,
+        _ => true,
+    }
 }
 
 /// One template part.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Part<'a> {
     Lit(&'a [u8]),
-    Slot(u8),
+    Slot(u8, u8),
 }
 
-/// Walks a template body. `validate` drives it to the end once, at publish time.
+/// Walks a template body, checking each part as it goes. `validate` drives it to the end once,
+/// at publish time.
 pub struct Parts<'a> {
     body: &'a [u8],
     at: usize,
     left: u16,
+    hinted: bool,
 }
 
 impl<'a> Parts<'a> {
-    pub fn new(body: &'a [u8]) -> Result<(u8, Self), RenderError> {
-        if body.len() < 7 || &body[..4] != MAGIC || body[4] > SHAPE_POOL_XOUT_Y {
+    pub fn new(body: &'a [u8]) -> Result<(Header, Self), RenderError> {
+        if body.len() < HEADER_LEN || &body[..4] != MAGIC {
             return Err(RenderError::BadTemplate);
         }
-        let left = u16::from_le_bytes([body[5], body[6]]);
-        Ok((body[4], Parts { body, at: 7, left }))
+        let h = Header {
+            family: u16::from_le_bytes([body[4], body[5]]),
+            variant: body[6],
+            hint_side: body[7],
+            other_rel: body[8],
+        };
+        if h.family == 0
+            || h.hint_side > HINT_OUT
+            || h.other_rel > OTHER_NOT_COUNTER
+            || (h.hint_side == HINT_NONE && h.other_rel != OTHER_ANY)
+        {
+            return Err(RenderError::BadTemplate);
+        }
+        let left = u16::from_le_bytes([body[9], body[10]]);
+        Ok((h, Parts { body, at: HEADER_LEN, left, hinted: h.hint_side != HINT_NONE }))
     }
 }
 
@@ -148,9 +179,14 @@ impl<'a> Iterator for Parts<'a> {
                 self.at = i + 3 + n;
                 Part::Lit(&b[i + 3..i + 3 + n])
             }
-            Some(1) if i + 2 <= b.len() && (1..=SLOT_MAX).contains(&b[i + 1]) => {
-                self.at = i + 2;
-                Part::Slot(b[i + 1])
+            Some(1) if i + 3 <= b.len() => {
+                let (t, arg) = (b[i + 1], b[i + 2]);
+                match max_arg(t) {
+                    Some(m) if arg <= m && (self.hinted || !hinted(t)) => {}
+                    _ => return Some(Err(RenderError::BadTemplate)),
+                }
+                self.at = i + 3;
+                Part::Slot(t, arg)
             }
             _ => return Some(Err(RenderError::BadTemplate)),
         };
@@ -158,20 +194,17 @@ impl<'a> Iterator for Parts<'a> {
     }
 }
 
-/// Checks a whole body: known shape, well-formed parts, no trailing bytes. Returns the shape and
-/// the set of slots it uses (bit `id`).
-pub fn validate(body: &[u8]) -> Result<(u8, u32), RenderError> {
-    let (shape, mut parts) = Parts::new(body)?;
-    let mut used = 0u32;
+/// Checks a whole body: a meaningful header, known slots with valid args, hint slots only in a
+/// hinted template, no trailing bytes. Returns the header.
+pub fn validate(body: &[u8]) -> Result<Header, RenderError> {
+    let (h, mut parts) = Parts::new(body)?;
     for p in parts.by_ref() {
-        if let Part::Slot(id) = p? {
-            used |= 1 << id;
-        }
+        p?;
     }
     if parts.at != body.len() {
         return Err(RenderError::BadTemplate);
     }
-    Ok((shape, used))
+    Ok(h)
 }
 
 const B58: &[u8; 58] = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
@@ -247,26 +280,42 @@ pub fn dec(n: u128, d: u8) -> Vec<u8> {
     out
 }
 
-/// Values of the slots in `used` (bit per slot id), index = slot id. Unused slots stay empty, so
-/// the program spends base58 work only on the mints its template names.
-pub fn slot_values(
-    shape: u8,
-    used: u32,
-    r: &Request,
-    t: &Thresholds,
-    pin: Option<&Pin>,
-) -> Result<[Vec<u8>; SLOT_MAX as usize + 1], RenderError> {
-    if t.max_deviation_bps >= 10_000 {
+/// The values of the slots a template uses, one per distinct (type, arg).
+#[derive(Debug, Default)]
+pub struct Values {
+    entries: Vec<((u8, u8), Vec<u8>)>,
+}
+
+impl Values {
+    pub fn get(&self, t: u8, arg: u8) -> Option<&[u8]> {
+        self.entries.iter().find(|(k, _)| *k == (t, arg)).map(|(_, v)| v.as_slice())
+    }
+}
+
+/// Formats every slot the template uses, after checking the request against the template's
+/// applicability with `hint` (ignored by an unhinted template). Each mint is base58-encoded once.
+pub fn slot_values(body: &[u8], r: &Request, p: &Params, hint: Option<&Hint>) -> Result<Values, RenderError> {
+    if p[0] >= 10_000 {
         return Err(RenderError::Deviation);
     }
     if r.in_decimals > MAX_DECIMALS || r.out_decimals > MAX_DECIMALS {
         return Err(RenderError::Decimals);
     }
-    if shape_of(r.in_mint, r.out_mint, pin)? != shape {
-        return Err(RenderError::WrongShape);
+    if r.in_mint == r.out_mint {
+        return Err(RenderError::SameMint);
     }
-    let mut v: [Vec<u8>; SLOT_MAX as usize + 1] = Default::default();
-    // A mint can fill several slots (the pool's quote is often the other side); encode it once.
+    let (h, parts) = Parts::new(body)?;
+    let hint = if h.hint_side == HINT_NONE { None } else { hint };
+    if let Some(x) = hint {
+        if !x.texts.iter().all(|t| valid_hint_text(t)) {
+            return Err(RenderError::BadHint);
+        }
+    }
+    if !applies(&h, r, hint) {
+        return Err(RenderError::NotApplicable);
+    }
+    let other = if h.hint_side == HINT_IN { r.out_mint } else { r.in_mint };
+
     let mut cache: Vec<([u8; 32], Vec<u8>)> = Vec::with_capacity(4);
     let mut mint = |key: &[u8; 32]| -> Vec<u8> {
         if let Some((_, s)) = cache.iter().find(|(k, _)| k == key) {
@@ -276,74 +325,56 @@ pub fn slot_values(
         cache.push((*key, s.clone()));
         s
     };
-    let wants = |id: u8| used & (1 << id) != 0;
-    let num = |x: u64| dec(u128::from(x), 0);
     let amount = u128::from(r.in_amount);
-
-    if wants(SLOT_IN_MINT) {
-        v[SLOT_IN_MINT as usize] = mint(r.in_mint);
-    }
-    if wants(SLOT_OUT_MINT) {
-        v[SLOT_OUT_MINT as usize] = mint(r.out_mint);
-    }
-    v[SLOT_IN_TOKENS as usize] = dec(amount, r.in_decimals);
-    v[SLOT_IN_TOKENS_1E4 as usize] = dec(amount * 10_000, r.in_decimals);
-    v[SLOT_IN_TOKENS_K as usize] = dec(amount * u128::from(10_000 - t.max_deviation_bps), r.in_decimals);
-    v[SLOT_MIN_OUT_TOKENS_1E4 as usize] = dec(u128::from(r.min_out) * 10_000, r.out_decimals);
-    v[SLOT_MAX_AGE_S as usize] = num(t.max_ref_age_s.into());
-    v[SLOT_MIN_VOLUME_USD as usize] = num(t.min_volume_usd.into());
-    v[SLOT_MAX_SIZE_BPS_VOLUME as usize] = num(t.max_size_bps_volume.into());
-    v[SLOT_MAX_TRADE_USD as usize] = num(t.max_trade_usd.into());
-    v[SLOT_MIN_RESERVE_USD as usize] = num(t.min_reserve_usd.into());
-    v[SLOT_MAX_SIZE_RESERVE_FRAC as usize] = dec(u128::from(t.max_size_bps_reserve), 4);
-    v[SLOT_MIN_TX_1H as usize] = num(t.min_tx_1h.into());
-
-    if let (true, Some(p)) = (shape != SHAPE_AGG, pin) {
-        let x_is_base = p.unlisted == p.base;
-        let q = if x_is_base { &p.quote } else { &p.base };
-        let y = if *r.in_mint == p.unlisted { r.out_mint } else { r.in_mint };
-        let pairs: [(u8, &[u8; 32]); 5] = [
-            (SLOT_Q_MINT, q),
-            (SLOT_Y_MINT, y),
-            (SLOT_POOL_ADDR, &p.pool),
-            (SLOT_BASE_MINT, &p.base),
-            (SLOT_QUOTE_MINT, &p.quote),
-        ];
-        for (id, key) in pairs {
-            if wants(id) {
-                v[id as usize] = mint(key);
-            }
+    let mut v = Values { entries: Vec::with_capacity(16) };
+    for part in parts {
+        let Part::Slot(t, arg) = part? else { continue };
+        if v.get(t, arg).is_some() {
+            continue;
         }
-        v[SLOT_RATIO_FIELD as usize] = if x_is_base {
-            b"quote_token_price_base_token".to_vec()
-        } else {
-            b"base_token_price_quote_token".to_vec()
+        let a = usize::from(arg);
+        // `applies` held, so a hinted slot has its hint.
+        let value = match (t, hint) {
+            (SLOT_MINT_IN, _) => mint(r.in_mint),
+            (SLOT_MINT_OUT, _) => mint(r.out_mint),
+            (SLOT_MINT_OTHER, _) => mint(other),
+            (SLOT_HINT_COUNTER, Some(x)) => mint(&x.counter),
+            (SLOT_HINT_KEY, Some(x)) => mint(&x.keys[a]),
+            (SLOT_HINT_TEXT, Some(x)) => x.texts[a].to_vec(),
+            (SLOT_AMOUNT_IN, _) => {
+                let m = [1u128, 10_000, 10_000 - u128::from(p[0])][a];
+                dec(amount * m, r.in_decimals)
+            }
+            (SLOT_MIN_OUT, _) => dec(u128::from(r.min_out) * [1u128, 10_000][a], r.out_decimals),
+            (SLOT_PARAM, _) => dec(u128::from(p[a >> 4]), arg & 0xf),
+            _ => return Err(RenderError::BadTemplate),
         };
+        v.entries.push(((t, arg), value));
     }
     Ok(v)
 }
 
 /// keccak256 of the rendered source, hashed part by part without building it.
-pub fn source_id(body: &[u8], values: &[Vec<u8>]) -> Result<[u8; 32], RenderError> {
+pub fn source_id(body: &[u8], values: &Values) -> Result<[u8; 32], RenderError> {
     let (_, parts) = Parts::new(body)?;
     let mut slices: Vec<&[u8]> = Vec::with_capacity(128);
     for p in parts {
         slices.push(match p? {
             Part::Lit(b) => b,
-            Part::Slot(id) => &values[usize::from(id)],
+            Part::Slot(t, arg) => values.get(t, arg).ok_or(RenderError::BadTemplate)?,
         });
     }
     Ok(hashv(&slices).to_bytes())
 }
 
 /// The rendered source bytes (tests and off-chain callers).
-pub fn render(body: &[u8], values: &[Vec<u8>]) -> Result<Vec<u8>, RenderError> {
+pub fn render(body: &[u8], values: &Values) -> Result<Vec<u8>, RenderError> {
     let (_, parts) = Parts::new(body)?;
     let mut out = Vec::with_capacity(body.len() + 512);
     for p in parts {
         match p? {
             Part::Lit(b) => out.extend_from_slice(b),
-            Part::Slot(id) => out.extend_from_slice(&values[usize::from(id)]),
+            Part::Slot(t, arg) => out.extend_from_slice(values.get(t, arg).ok_or(RenderError::BadTemplate)?),
         }
     }
     Ok(out)

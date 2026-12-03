@@ -20,8 +20,8 @@ pub enum GuardError {
     TemplateHash,
     #[msg("In and out mint are the same")]
     SameMint,
-    #[msg("Pool pin is malformed or names neither mint")]
-    BadPin,
+    #[msg("Hint is malformed or belongs to another family")]
+    BadHint,
     #[msg("Mint decimals above 9")]
     Decimals,
     #[msg("Mint has a Token-2022 extension Guard does not support")]
@@ -58,4 +58,8 @@ pub enum GuardError {
     ShortOutput,
     #[msg("Amount must be positive")]
     ZeroAmount,
+    #[msg("The template is not one of the policy's check entries")]
+    TemplateNotInPolicy,
+    #[msg("The template does not apply to this request with the supplied hint")]
+    NotApplicable,
 }

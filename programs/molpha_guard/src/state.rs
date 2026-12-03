@@ -6,17 +6,20 @@ use crate::render;
 #[derive(InitSpace)]
 pub struct GuardConfig {
     pub admin: Pubkey,
+    /// Sets and removes hints.
+    pub curator: Pubkey,
     pub paused: bool,
     pub bump: u8,
 }
 
-/// A published check source for one shape. The template body follows the header in the account
-/// data (at `Template::BODY_OFFSET`); Anchor reads the header only.
+/// A published check source: one variant of one family at one version. The body follows the
+/// header in the account data (at `Template::BODY_OFFSET`); Anchor reads the header only.
 #[account]
 #[derive(InitSpace)]
 pub struct Template {
+    pub family: u16,
     pub version: u32,
-    pub shape: u8,
+    pub variant: u8,
     pub finalized: bool,
     pub bump: u8,
     pub len: u32,
@@ -26,37 +29,20 @@ impl Template {
     pub const BODY_OFFSET: usize = 8 + Template::INIT_SPACE;
 }
 
+/// One check the owner accepts: a family at a pinned template version, with its thresholds.
 #[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, Debug, Default, PartialEq, Eq, InitSpace)]
-pub struct Thresholds {
-    pub max_deviation_bps: u16,
-    pub max_trade_usd: u32,
-    pub max_ref_age_s: u16,
-    pub min_volume_usd: u32,
-    pub max_size_bps_volume: u16,
-    pub min_reserve_usd: u32,
-    pub max_size_bps_reserve: u16,
-    pub min_tx_1h: u32,
-}
-
-impl From<&Thresholds> for render::Thresholds {
-    fn from(t: &Thresholds) -> Self {
-        render::Thresholds {
-            max_deviation_bps: t.max_deviation_bps,
-            max_trade_usd: t.max_trade_usd,
-            max_ref_age_s: t.max_ref_age_s,
-            min_volume_usd: t.min_volume_usd,
-            max_size_bps_volume: t.max_size_bps_volume,
-            min_reserve_usd: t.min_reserve_usd,
-            max_size_bps_reserve: t.max_size_bps_reserve,
-            min_tx_1h: t.min_tx_1h,
-        }
-    }
-}
-
-#[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, Debug, PartialEq, Eq, InitSpace)]
-pub struct PolicyParams {
+pub struct CheckEntry {
+    pub family: u16,
     pub template_version: u32,
-    pub thresholds: Thresholds,
+    /// p0 max_deviation_bps (< 10000), p1 max_trade_usd, p2 max_ref_age_s; p3..p7 per family.
+    pub params: [u32; 8],
+}
+
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Debug, PartialEq, Eq, InitSpace)]
+pub struct PolicyParams {
+    /// One to `MAX_CHECKS` entries, in the owner's preference order; (family, version) unique.
+    #[max_len(4)]
+    pub checks: Vec<CheckEntry>,
     /// Node signatures required, on top of the round's own quorum.
     pub min_signatures: u8,
     pub max_attestation_age_s: u32,
@@ -95,24 +81,29 @@ pub struct Policy {
     pub open: Option<OpenSwap>,
 }
 
-/// A curator's pin of a mint that the aggregate does not price to one pool.
+/// A curator's facts about one mint for one family: what it is quoted against and where (a
+/// pool, an id). Re-pointed when a token migrates.
 #[account]
 #[derive(InitSpace)]
-pub struct PoolPin {
-    pub unlisted: Pubkey,
-    pub pool: Pubkey,
-    pub base: Pubkey,
-    pub quote: Pubkey,
+pub struct Hint {
+    pub family: u16,
+    pub subject: Pubkey,
+    pub counter: Pubkey,
+    pub keys: [Pubkey; 4],
+    #[max_len(32)]
+    pub text0: String,
+    #[max_len(32)]
+    pub text1: String,
     pub bump: u8,
 }
 
-impl From<&PoolPin> for render::Pin {
-    fn from(p: &PoolPin) -> Self {
-        render::Pin {
-            unlisted: p.unlisted.to_bytes(),
-            pool: p.pool.to_bytes(),
-            base: p.base.to_bytes(),
-            quote: p.quote.to_bytes(),
+impl Hint {
+    pub fn render(&self) -> render::Hint<'_> {
+        render::Hint {
+            subject: self.subject.to_bytes(),
+            counter: self.counter.to_bytes(),
+            keys: self.keys.map(|k| k.to_bytes()),
+            texts: [self.text0.as_bytes(), self.text1.as_bytes()],
         }
     }
 }

@@ -38,10 +38,10 @@ pub struct GuardedOpen<'info> {
     pub in_token_program: Interface<'info, TokenInterface>,
     pub out_token_program: Interface<'info, TokenInterface>,
 
-    /// The policy's pinned template for the request's shape (the shape is checked against the
-    /// request in the handler).
+    /// A published template of one of the policy's check entries (matched, and its
+    /// applicability checked, in the handler).
     #[account(
-        seeds = [TEMPLATE_SEED, &policy.params.template_version.to_le_bytes(), &[template.shape]],
+        seeds = [TEMPLATE_SEED, &template.family.to_le_bytes(), &template.version.to_le_bytes(), &[template.variant]],
         bump = template.bump,
         constraint = template.finalized @ GuardError::TemplateNotFinalized,
     )]
@@ -53,9 +53,9 @@ pub struct GuardedOpen<'info> {
     #[account(address = anchor_lang::compat::solana_instructions_sysvar::ID)]
     pub instructions: UncheckedAccount<'info>,
 
-    /// Present when one side is a pinned, unlisted mint: selects a pool shape.
-    #[account(seeds = [PIN_SEED, pin.unlisted.as_ref()], bump = pin.bump)]
-    pub pin: Option<Box<Account<'info, PoolPin>>>,
+    /// The curator's hint for the template's hinted side; a hinted template needs it.
+    #[account(seeds = [HINT_SEED, &hint.family.to_le_bytes(), hint.subject.as_ref()], bump = hint.bump)]
+    pub hint: Option<Box<Account<'info, Hint>>>,
     /// Devnet demo: test mints rendered as the real mints they stand for.
     #[account(seeds = [ALIAS_SEED, in_mint.key().as_ref()], bump = in_alias.bump)]
     pub in_alias: Option<Box<Account<'info, MintAlias>>>,
@@ -73,7 +73,7 @@ pub fn guarded_open(
     require!(in_amount > 0 && min_out > 0, GuardError::ZeroAmount);
     let a = &ctx.accounts;
     let policy_key = a.policy.key();
-    let params = a.policy.params;
+    let params = &a.policy.params;
     let now = Clock::get()?.unix_timestamp;
 
     // 1. Mints differ and are plain enough to account for; the day's cap.
@@ -84,15 +84,29 @@ pub fn guarded_open(
     let swaps_today = if a.policy.day == day { a.policy.swaps_today } else { 0 };
     require!(swaps_today < params.max_swaps_per_day, GuardError::DailyLimit);
 
-    // 2-3. The expected source id: the pinned template rendered for this exact request.
+    // 2. The template is one the owner accepted: its (family, version) is a check entry.
+    let t = &a.template;
+    let entry = params
+        .checks
+        .iter()
+        .find(|e| e.family == t.family && e.template_version == t.version)
+        .ok_or(error!(GuardError::TemplateNotInPolicy))?;
+    let hint = match a.hint.as_deref() {
+        Some(h) => {
+            require!(h.family == t.family, GuardError::BadHint);
+            Some(h.render())
+        }
+        None => None,
+    };
+
+    // 3. The expected source id: the template rendered for this exact request with the entry's
+    // params and the hint, once its applicability holds.
     let in_name = a.in_alias.as_ref().map_or(a.in_mint.key(), |x| x.real).to_bytes();
     let out_name = a.out_alias.as_ref().map_or(a.out_mint.key(), |x| x.real).to_bytes();
-    let pin = a.pin.as_deref().map(|p| render::Pin::from(&**p));
     let expected = {
-        let info = a.template.to_account_info();
+        let info = t.to_account_info();
         let data = info.try_borrow_data()?;
         let body = &data[Template::BODY_OFFSET..];
-        let (shape, used) = render::validate(body).map_err(|_| error!(GuardError::BadTemplate))?;
         let req = render::Request {
             in_mint: &in_name,
             out_mint: &out_name,
@@ -101,16 +115,19 @@ pub fn guarded_open(
             in_decimals: a.in_mint.decimals,
             out_decimals: a.out_mint.decimals,
         };
-        let values = render::slot_values(shape, used, &req, &(&params.thresholds).into(), pin.as_ref())
-            .map_err(|e| match e {
-                render::RenderError::SameMint => error!(GuardError::SameMint),
-                render::RenderError::BadPin | render::RenderError::PinNotForMint => error!(GuardError::BadPin),
-                render::RenderError::Decimals => error!(GuardError::Decimals),
-                render::RenderError::WrongShape => error!(GuardError::BadTemplate),
-                _ => error!(GuardError::BadPolicy),
-            })?;
+        let values = render::slot_values(body, &req, &entry.params, hint.as_ref()).map_err(|e| match e {
+            render::RenderError::SameMint => error!(GuardError::SameMint),
+            render::RenderError::NotApplicable => error!(GuardError::NotApplicable),
+            render::RenderError::BadHint => error!(GuardError::BadHint),
+            render::RenderError::Decimals => error!(GuardError::Decimals),
+            render::RenderError::Deviation => error!(GuardError::BadPolicy),
+            render::RenderError::BadTemplate => error!(GuardError::BadTemplate),
+        })?;
         render::source_id(body, &values).map_err(|_| error!(GuardError::BadTemplate))?
     };
+    let (family, template_version, variant) = (t.family, t.version, t.variant);
+    let (min_signatures, max_future_drift_s, max_attestation_age_s) =
+        (params.min_signatures, params.max_future_drift_s, params.max_attestation_age_s);
 
     // 4. A canonical Molpha registry, live now.
     {
@@ -123,18 +140,15 @@ pub fn guarded_open(
             &MOLPHA_PROGRAM_ID,
         )
         .map_err(|_| error!(GuardError::InvalidRegistry))?;
-        require!(
-            canonical == a.registry.key() && registry.is_active_at(now),
-            GuardError::InvalidRegistry
-        );
+        require!(canonical == a.registry.key() && registry.is_active_at(now), GuardError::InvalidRegistry);
     }
 
     // 5. This request, enough node signers, a pass.
     let payload = &attestation.payload;
     require!(payload.source_id == expected, GuardError::WrongSource);
     require!(
-        payload.signatures_required >= params.min_signatures
-            && node_signers(&attestation.signature.signers_bitmap) >= u32::from(params.min_signatures),
+        payload.signatures_required >= min_signatures
+            && node_signers(&attestation.signature.signers_bitmap) >= u32::from(min_signatures),
         GuardError::BelowMinSignatures
     );
     let mut pass = [0u8; 32];
@@ -146,18 +160,9 @@ pub fn guarded_open(
 
     // 6. Fresh, not ahead of the clock beyond the drift, and newer than the last one used.
     let round_secs = i64::try_from(payload.timestamp_secs()).unwrap_or(i64::MAX);
-    require!(
-        round_secs <= now.saturating_add(i64::from(params.max_future_drift_s)),
-        GuardError::TimestampInFuture
-    );
-    require!(
-        now.saturating_sub(round_secs) <= i64::from(params.max_attestation_age_s),
-        GuardError::AttestationStale
-    );
-    require!(
-        payload.timestamp > a.policy.last_attestation_ms,
-        GuardError::AttestationReplayed
-    );
+    require!(round_secs <= now.saturating_add(i64::from(max_future_drift_s)), GuardError::TimestampInFuture);
+    require!(now.saturating_sub(round_secs) <= i64::from(max_attestation_age_s), GuardError::AttestationStale);
+    require!(payload.timestamp > a.policy.last_attestation_ms, GuardError::AttestationReplayed);
 
     verify_attestation(&attestation, &a.registry, Some(&coalition_key)).map_err(|e| {
         msg!("molpha verifier: {}", e.code());
@@ -207,6 +212,9 @@ pub fn guarded_open(
         policy: policy_key,
         source_id: expected,
         timestamp_ms: payload.timestamp,
+        family,
+        template_version,
+        variant,
         in_mint,
         out_mint,
         in_amount,
@@ -234,8 +242,8 @@ fn check_bracket(sysvar: &AccountInfo, policy: &Pubkey) -> Result<()> {
     let mut closes_after = 0u32;
     let mut i = 0usize;
     while let Ok(ix) = load_instruction_at_checked(i, sysvar) {
-        let ours = ix.program_id == crate::ID
-            && ix.accounts.get(POLICY_ACCOUNT_INDEX).map(|m| &m.pubkey) == Some(policy);
+        let ours =
+            ix.program_id == crate::ID && ix.accounts.get(POLICY_ACCOUNT_INDEX).map(|m| &m.pubkey) == Some(policy);
         if ours && ix.data.starts_with(open_disc) {
             // The top-level instruction at our index must be this call, not a CPI from it.
             require!(opens == 0 && i == current, GuardError::BadBracket);
