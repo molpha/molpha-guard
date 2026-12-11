@@ -1,164 +1,96 @@
-// Package guardcheck renders Molpha Guard check sources from a published Template, the same way
-// packages/template (TypeScript) and the Guard program (Rust) do. The shared vectors in
-// vectors/render.json hold the three to identical bytes.
 package guardcheck
 
 import (
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"math/big"
-	"strconv"
+	"regexp"
+	"slices"
 	"strings"
 
 	"golang.org/x/crypto/sha3"
 )
 
-// Shapes, by id (the Template account's shape byte).
-const (
-	ShapeAgg        = 0
-	ShapePoolXinYQ  = 1
-	ShapePoolXinY   = 2
-	ShapePoolXoutYQ = 3
-	ShapePoolXoutY  = 4
-)
-
-// Slot ids, as in packages/template/src/slots.ts.
-const (
-	SlotInMint             = 1
-	SlotOutMint            = 2
-	SlotQMint              = 3
-	SlotYMint              = 4
-	SlotPoolAddr           = 5
-	SlotBaseMint           = 6
-	SlotQuoteMint          = 7
-	SlotRatioField         = 8
-	SlotInTokens           = 9
-	SlotInTokens1e4        = 10
-	SlotInTokensK          = 11
-	SlotMinOutTokens1e4    = 12
-	SlotMaxAgeS            = 13
-	SlotMinVolumeUsd       = 14
-	SlotMaxSizeBpsVolume   = 15
-	SlotMaxTradeUsd        = 16
-	SlotMinReserveUsd      = 17
-	SlotMaxSizeReserveFrac = 18
-	SlotMinTx1h            = 19
-)
-
 // MaxDecimals is the largest mint decimals the sources' scale budget allows.
 const MaxDecimals = 9
 
-// Part is a literal or a slot.
-type Part struct {
-	Lit  string
-	Slot uint8 // 0 for a literal
-}
-
-// Template is a shape's canonical source split at its slots.
-type Template struct {
-	Shape uint8
-	Parts []Part
-}
-
-// DecodeTemplate reads the Template account body: "MGT1" | u8 shape | u16 count | parts.
-func DecodeTemplate(b []byte) (Template, error) {
-	if len(b) < 7 || string(b[:4]) != "MGT1" {
-		return Template{}, errors.New("not a Guard template")
-	}
-	t := Template{Shape: b[4]}
-	if t.Shape > ShapePoolXoutY {
-		return Template{}, errors.New("unknown shape")
-	}
-	n := int(binary.LittleEndian.Uint16(b[5:7]))
-	i := 7
-	for k := 0; k < n; k++ {
-		if i >= len(b) {
-			return Template{}, errors.New("truncated")
-		}
-		switch b[i] {
-		case 0:
-			if i+3 > len(b) {
-				return Template{}, errors.New("truncated")
-			}
-			l := int(binary.LittleEndian.Uint16(b[i+1 : i+3]))
-			if i+3+l > len(b) {
-				return Template{}, errors.New("truncated")
-			}
-			t.Parts = append(t.Parts, Part{Lit: string(b[i+3 : i+3+l])})
-			i += 3 + l
-		case 1:
-			if i+2 > len(b) || b[i+1] == 0 {
-				return Template{}, errors.New("bad slot")
-			}
-			t.Parts = append(t.Parts, Part{Slot: b[i+1]})
-			i += 2
-		default:
-			return Template{}, errors.New("bad part tag")
-		}
-	}
-	if i != len(b) {
-		return Template{}, errors.New("trailing bytes")
-	}
-	return t, nil
-}
-
-// Request is the swap an agent asks about. Mints are base58.
+// Request is the swap an agent asks about. Mints are as rendered: the caller replaces a devnet test
+// mint by its alias (AliasPDA) before Candidates, so hints and templates see the real mint.
 type Request struct {
-	InMint, OutMint  string
+	InMint, OutMint  Pubkey
 	InAmount, MinOut uint64
 }
 
-// Policy holds the thresholds, with their on-chain widths.
-type Policy struct {
-	MaxDeviationBps   uint16 // < 10000
-	MaxTradeUsd       uint32
-	MaxRefAgeS        uint16
-	MinVolumeUsd      uint32 // aggregate shape
-	MaxSizeBpsVolume  uint16 // aggregate shape
-	MinReserveUsd     uint32 // pool shapes
-	MaxSizeBpsReserve uint16 // pool shapes
-	MinTx1h           uint32 // pool shapes
+// Decimals of the request's mints, read from the mint accounts (not the aliases).
+type Decimals struct{ In, Out uint8 }
+
+// Params of a policy check entry. p0 max_deviation_bps (< 10000), p1 max_trade_usd and
+// p2 max_ref_age_s are common to every family; p3..p7 are the family's own.
+type Params [8]uint32
+
+// Hint is a curator's facts about one mint for one family.
+type Hint struct {
+	Subject Pubkey    // the mint the hint is for
+	Counter Pubkey    // the mint it is quoted against
+	Keys    [4]Pubkey // unused ones are zero
+	Texts   [2]string // unused ones are ""
 }
 
-// PoolPin is a curator's pin for an unlisted mint.
-type PoolPin struct {
-	Unlisted, Pool, Base, Quote string
+// hintText: texts go inside JSON strings and regexes, so they are plain identifiers.
+var hintText = regexp.MustCompile(`^[A-Za-z0-9_]{0,32}$`)
+
+// Validate checks the hint's texts.
+func (h Hint) Validate() error {
+	for _, t := range h.Texts {
+		if !hintText.MatchString(t) {
+			return errors.New("hint text must be at most 32 letters, digits or underscores")
+		}
+	}
+	return nil
 }
 
-// ShapeOf picks the shape: aggregate unless one side has a pin.
-func ShapeOf(r Request, pin *PoolPin) (uint8, error) {
+// PoolHint is a cg.pool hint for an unlisted mint pinned to a pool against base and quote, one of
+// which is the mint: keys [pool, base, quote], texts [the pool field that prices the mint in the
+// other token], counter = the pool's other token.
+func PoolHint(unlisted, pool, base, quote Pubkey) (Hint, error) {
+	if base == quote || (unlisted != base && unlisted != quote) {
+		return Hint{}, errors.New("the unlisted mint must be exactly one of the pool's base and quote")
+	}
+	h := Hint{Subject: unlisted, Keys: [4]Pubkey{pool, base, quote}}
+	if unlisted == base {
+		h.Counter, h.Texts[0] = quote, "quote_token_price_base_token"
+	} else {
+		h.Counter, h.Texts[0] = base, "base_token_price_quote_token"
+	}
+	return h, nil
+}
+
+// Applies is a template's applicability rule for a request and the hint found for its hinted side
+// (nil if none).
+func Applies(t Template, r Request, h *Hint) bool {
 	if r.InMint == r.OutMint {
-		return 0, errors.New("in and out mint are the same")
+		return false
 	}
-	if pin == nil {
-		return ShapeAgg, nil
+	if t.HintSide == HintNone {
+		return true
 	}
-	if pin.Base == pin.Quote || (pin.Unlisted != pin.Base && pin.Unlisted != pin.Quote) {
-		return 0, errors.New("pin: the unlisted mint must be exactly one of the pool's base and quote")
+	if h == nil {
+		return false
 	}
-	q := pin.Base
-	if pin.Unlisted == pin.Base {
-		q = pin.Quote
+	hintedMint, other := r.InMint, r.OutMint
+	if t.HintSide == HintOut {
+		hintedMint, other = r.OutMint, r.InMint
 	}
-	xIn := r.InMint == pin.Unlisted
-	if !xIn && r.OutMint != pin.Unlisted {
-		return 0, errors.New("pin does not belong to either mint")
+	if h.Subject != hintedMint {
+		return false
 	}
-	y := r.InMint
-	if xIn {
-		y = r.OutMint
+	switch t.OtherRel {
+	case OtherIsCounter:
+		return other == h.Counter
+	case OtherNotCounter:
+		return other != h.Counter
 	}
-	switch {
-	case xIn && y == q:
-		return ShapePoolXinYQ, nil
-	case xIn:
-		return ShapePoolXinY, nil
-	case y == q:
-		return ShapePoolXoutYQ, nil
-	default:
-		return ShapePoolXoutY, nil
-	}
+	return true
 }
 
 // Dec writes n * 10^-d as a canonical decimal constant.
@@ -177,63 +109,77 @@ func Dec(n *big.Int, d int) string {
 	return whole + "." + frac
 }
 
-// SlotValues formats every slot for a request.
-func SlotValues(shape uint8, r Request, inDec, outDec uint8, p Policy, pin *PoolPin) (map[uint8]string, error) {
-	if p.MaxDeviationBps >= 10000 {
-		return nil, errors.New("max_deviation_bps must be below 10000")
-	}
-	if inDec > MaxDecimals || outDec > MaxDecimals {
-		return nil, fmt.Errorf("mint decimals must be at most %d", MaxDecimals)
-	}
-	got, err := ShapeOf(r, pin)
-	if err != nil {
+// SlotValues formats every slot the template uses.
+func SlotValues(t Template, r Request, d Decimals, p Params, h *Hint) (map[Slot]string, error) {
+	if err := t.Validate(); err != nil {
 		return nil, err
 	}
-	if got != shape {
-		return nil, fmt.Errorf("request is shape %d, not %d", got, shape)
+	if p[0] >= 10000 {
+		return nil, errors.New("p0 (max_deviation_bps) must be below 10000")
+	}
+	if d.In > MaxDecimals || d.Out > MaxDecimals {
+		return nil, fmt.Errorf("mint decimals must be at most %d", MaxDecimals)
+	}
+	if h != nil {
+		if err := h.Validate(); err != nil {
+			return nil, err
+		}
+	}
+	if !Applies(t, r, h) {
+		return nil, errors.New("the template does not apply to this request and hint")
+	}
+	other := r.InMint
+	if t.HintSide == HintIn {
+		other = r.OutMint
 	}
 	u := func(x uint64) *big.Int { return new(big.Int).SetUint64(x) }
-	mul := func(a *big.Int, b uint64) *big.Int { return new(big.Int).Mul(a, u(b)) }
-	v := map[uint8]string{
-		SlotInMint:             r.InMint,
-		SlotOutMint:            r.OutMint,
-		SlotInTokens:           Dec(u(r.InAmount), int(inDec)),
-		SlotInTokens1e4:        Dec(mul(u(r.InAmount), 10000), int(inDec)),
-		SlotInTokensK:          Dec(mul(u(r.InAmount), uint64(10000-p.MaxDeviationBps)), int(inDec)),
-		SlotMinOutTokens1e4:    Dec(mul(u(r.MinOut), 10000), int(outDec)),
-		SlotMaxAgeS:            strconv.FormatUint(uint64(p.MaxRefAgeS), 10),
-		SlotMinVolumeUsd:       strconv.FormatUint(uint64(p.MinVolumeUsd), 10),
-		SlotMaxSizeBpsVolume:   strconv.FormatUint(uint64(p.MaxSizeBpsVolume), 10),
-		SlotMaxTradeUsd:        strconv.FormatUint(uint64(p.MaxTradeUsd), 10),
-		SlotMinReserveUsd:      strconv.FormatUint(uint64(p.MinReserveUsd), 10),
-		SlotMaxSizeReserveFrac: Dec(u(uint64(p.MaxSizeBpsReserve)), 4),
-		SlotMinTx1h:            strconv.FormatUint(uint64(p.MinTx1h), 10),
-	}
-	if shape != ShapeAgg {
-		q, y, ratio := pin.Base, r.InMint, "base_token_price_quote_token"
-		if pin.Unlisted == pin.Base {
-			q, ratio = pin.Quote, "quote_token_price_base_token"
+	mul := func(x, m uint64) *big.Int { return new(big.Int).Mul(u(x), u(m)) }
+	amountMul := [3]uint64{1, 10000, 10000 - uint64(p[0])}
+	minOutMul := [2]uint64{1, 10000}
+
+	out := map[Slot]string{}
+	for _, part := range t.Parts {
+		s := part.Slot
+		if s.Type == 0 {
+			continue
 		}
-		if r.InMint == pin.Unlisted {
-			y = r.OutMint
+		var v string
+		switch s.Type {
+		case SlotMintIn:
+			v = r.InMint.String()
+		case SlotMintOut:
+			v = r.OutMint.String()
+		case SlotMintOther:
+			v = other.String()
+		case SlotHintCounter:
+			v = h.Counter.String()
+		case SlotHintKey:
+			v = h.Keys[s.Arg].String()
+		case SlotHintText:
+			v = h.Texts[s.Arg]
+		case SlotAmountIn:
+			v = Dec(mul(r.InAmount, amountMul[s.Arg]), int(d.In))
+		case SlotMinOut:
+			v = Dec(mul(r.MinOut, minOutMul[s.Arg]), int(d.Out))
+		case SlotParam:
+			v = Dec(u(uint64(p[s.Arg>>4])), int(s.Arg&0xf))
 		}
-		v[SlotQMint], v[SlotYMint], v[SlotPoolAddr] = q, y, pin.Pool
-		v[SlotBaseMint], v[SlotQuoteMint], v[SlotRatioField] = pin.Base, pin.Quote, ratio
+		out[s] = v
 	}
-	return v, nil
+	return out, nil
 }
 
 // Render concatenates the template's parts with the slot values.
-func Render(t Template, values map[uint8]string) ([]byte, error) {
+func Render(t Template, values map[Slot]string) ([]byte, error) {
 	var sb strings.Builder
 	for _, p := range t.Parts {
-		if p.Slot == 0 {
+		if p.Slot.Type == 0 {
 			sb.WriteString(p.Lit)
 			continue
 		}
 		v, ok := values[p.Slot]
 		if !ok {
-			return nil, fmt.Errorf("no value for slot %d", p.Slot)
+			return nil, fmt.Errorf("no value for slot %d.%d", p.Slot.Type, p.Slot.Arg)
 		}
 		sb.WriteString(v)
 	}
@@ -247,4 +193,21 @@ func SourceID(canonical []byte) [32]byte {
 	var id [32]byte
 	copy(id[:], h.Sum(nil))
 	return id
+}
+
+var placeholder = regexp.MustCompile(`\{\{secret\.([A-Za-z0-9_]+)\}\}`)
+
+// Secrets lists the {{secret.NAME}} placeholders in the template's literals, sorted: the keys a
+// gateway must bind to the rendered source (slot values never contain braces).
+func (t Template) Secrets() []string {
+	var names []string
+	for _, p := range t.Parts {
+		for _, m := range placeholder.FindAllStringSubmatch(p.Lit, -1) {
+			if !slices.Contains(names, m[1]) {
+				names = append(names, m[1])
+			}
+		}
+	}
+	slices.Sort(names)
+	return names
 }

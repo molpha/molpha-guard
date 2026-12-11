@@ -4,14 +4,23 @@ use anchor_spl::token_interface::{transfer_checked, Mint, TokenAccount, TokenInt
 use crate::{constants::*, errors::GuardError, state::*};
 
 pub fn validate_params(p: &PolicyParams) -> Result<()> {
+    let n = p.checks.len();
     require!(
-        p.thresholds.max_deviation_bps < 10_000
+        (1..=MAX_CHECKS).contains(&n)
             && p.min_signatures >= 1
             && usize::from(p.min_signatures) <= NODE_SLOTS
             && p.max_attestation_age_s >= 1
             && p.max_swaps_per_day >= 1,
         GuardError::BadPolicy
     );
+    for (i, e) in p.checks.iter().enumerate() {
+        require!(e.family != 0 && e.params[0] < 10_000, GuardError::BadPolicy);
+        // guarded_open finds an entry by (family, version): a second one would never apply.
+        require!(
+            !p.checks[..i].iter().any(|x| x.family == e.family && x.template_version == e.template_version),
+            GuardError::BadPolicy
+        );
+    }
     Ok(())
 }
 

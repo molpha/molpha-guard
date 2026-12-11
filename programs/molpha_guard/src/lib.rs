@@ -34,8 +34,12 @@ pub mod molpha_guard {
         instructions::set_admin(ctx, admin)
     }
 
-    pub fn init_template(ctx: Context<InitTemplate>, version: u32, shape: u8, len: u32) -> Result<()> {
-        instructions::init_template(ctx, version, shape, len)
+    pub fn set_curator(ctx: Context<AdminOnly>, curator: Pubkey) -> Result<()> {
+        instructions::set_curator(ctx, curator)
+    }
+
+    pub fn init_template(ctx: Context<InitTemplate>, family: u16, version: u32, variant: u8, len: u32) -> Result<()> {
+        instructions::init_template(ctx, family, version, variant, len)
     }
 
     pub fn write_template(ctx: Context<EditTemplate>, offset: u32, bytes: Vec<u8>) -> Result<()> {
@@ -46,12 +50,21 @@ pub mod molpha_guard {
         instructions::finalize_template(ctx, keccak)
     }
 
-    pub fn set_pin(ctx: Context<SetPin>, unlisted: Pubkey, pool: Pubkey, base: Pubkey, quote: Pubkey) -> Result<()> {
-        instructions::set_pin(ctx, unlisted, pool, base, quote)
+    #[allow(clippy::too_many_arguments)]
+    pub fn set_hint(
+        ctx: Context<SetHint>,
+        family: u16,
+        subject: Pubkey,
+        counter: Pubkey,
+        keys: [Pubkey; 4],
+        text0: String,
+        text1: String,
+    ) -> Result<()> {
+        instructions::set_hint(ctx, family, subject, counter, keys, text0, text1)
     }
 
-    pub fn remove_pin(ctx: Context<RemovePin>) -> Result<()> {
-        instructions::remove_pin(ctx)
+    pub fn remove_hint(ctx: Context<RemoveHint>) -> Result<()> {
+        instructions::remove_hint(ctx)
     }
 
     pub fn set_alias(ctx: Context<SetAlias>, real: Pubkey) -> Result<()> {

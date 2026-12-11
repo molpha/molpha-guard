@@ -1,15 +1,45 @@
-export { Slot, SLOT_NAMES, SHAPES, shapeId, type Shape } from "./slots.ts";
+export {
+  Family,
+  FAMILY_NAMES,
+  HintSide,
+  OtherRel,
+  param,
+  SHAPES,
+  SlotType,
+  slotKey,
+  Var,
+  VARIANTS,
+  variantOf,
+  type Shape,
+  type SlotRef,
+  type VariantInfo,
+} from "./slots.ts";
 export { buildSource, PRICE_SCALE_AGG, PRICE_SCALE_POOL, RATIO_SCALE } from "./source.ts";
 export {
+  applies,
+  base58,
+  base58Decode32,
   dec,
-  DEFAULT_POLICY,
+  DEFAULT_PARAMS,
   MAX_DECIMALS,
-  shapeOf,
+  poolHint,
   slotValues,
-  validatePolicy,
+  validateHint,
+  validateParams,
+  ZERO_KEY,
   type Decimals,
-  type Policy,
+  type Hint,
+  type Params,
   type PoolPin,
   type Request,
 } from "./values.ts";
-export { decodeTemplate, encodeTemplate, generateTemplate, render, sourceIdHex, type Part, type Template } from "./template.ts";
+export {
+  decodeTemplate,
+  encodeTemplate,
+  generateTemplate,
+  render,
+  sourceIdHex,
+  validateTemplate,
+  type Part,
+  type Template,
+} from "./template.ts";

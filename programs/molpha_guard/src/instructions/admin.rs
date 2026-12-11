@@ -16,6 +16,7 @@ pub struct InitConfig<'info> {
 pub fn init_config(ctx: Context<InitConfig>) -> Result<()> {
     let c = &mut ctx.accounts.config;
     c.admin = ctx.accounts.admin.key();
+    c.curator = ctx.accounts.admin.key();
     c.paused = false;
     c.bump = ctx.bumps.config;
     Ok(())
@@ -38,8 +39,13 @@ pub fn set_admin(ctx: Context<AdminOnly>, admin: Pubkey) -> Result<()> {
     Ok(())
 }
 
+pub fn set_curator(ctx: Context<AdminOnly>, curator: Pubkey) -> Result<()> {
+    ctx.accounts.config.curator = curator;
+    Ok(())
+}
+
 #[derive(Accounts)]
-#[instruction(version: u32, shape: u8, len: u32)]
+#[instruction(family: u16, version: u32, variant: u8, len: u32)]
 pub struct InitTemplate<'info> {
     #[account(mut)]
     pub admin: Signer<'info>,
@@ -49,21 +55,19 @@ pub struct InitTemplate<'info> {
         init,
         payer = admin,
         space = Template::BODY_OFFSET + len as usize,
-        seeds = [TEMPLATE_SEED, &version.to_le_bytes(), &[shape]],
+        seeds = [TEMPLATE_SEED, &family.to_le_bytes(), &version.to_le_bytes(), &[variant]],
         bump,
     )]
     pub template: Account<'info, Template>,
     pub system_program: Program<'info, System>,
 }
 
-pub fn init_template(ctx: Context<InitTemplate>, version: u32, shape: u8, len: u32) -> Result<()> {
-    require!(
-        shape <= render::SHAPE_POOL_XOUT_Y && (7..=MAX_TEMPLATE_LEN).contains(&len),
-        GuardError::BadTemplate
-    );
+pub fn init_template(ctx: Context<InitTemplate>, family: u16, version: u32, variant: u8, len: u32) -> Result<()> {
+    require!(family != 0 && (render::HEADER_LEN as u32..=MAX_TEMPLATE_LEN).contains(&len), GuardError::BadTemplate);
     let t = &mut ctx.accounts.template;
+    t.family = family;
     t.version = version;
-    t.shape = shape;
+    t.variant = variant;
     t.finalized = false;
     t.bump = ctx.bumps.template;
     t.len = len;
@@ -77,7 +81,7 @@ pub struct EditTemplate<'info> {
     pub config: Account<'info, GuardConfig>,
     #[account(
         mut,
-        seeds = [TEMPLATE_SEED, &template.version.to_le_bytes(), &[template.shape]],
+        seeds = [TEMPLATE_SEED, &template.family.to_le_bytes(), &template.version.to_le_bytes(), &[template.variant]],
         bump = template.bump,
         constraint = !template.finalized @ GuardError::TemplateFinalized,
     )]
@@ -96,64 +100,84 @@ pub fn write_template(ctx: Context<EditTemplate>, offset: u32, bytes: Vec<u8>) -
 }
 
 /// Publishes the template once its bytes hash to what the TS generator produced and parse as a
-/// template of the account's shape. Immutable afterwards: a policy pins a version.
+/// template of the account's family and variant. Immutable afterwards: a policy pins a version.
 pub fn finalize_template(ctx: Context<EditTemplate>, keccak: [u8; 32]) -> Result<()> {
     let info = ctx.accounts.template.to_account_info();
     {
         let data = info.try_borrow_data()?;
         let body = &data[Template::BODY_OFFSET..];
         require!(hashv(&[body]).to_bytes() == keccak, GuardError::TemplateHash);
-        let (shape, _) = render::validate(body).map_err(|_| error!(GuardError::BadTemplate))?;
-        require!(shape == ctx.accounts.template.shape, GuardError::BadTemplate);
+        let h = render::validate(body).map_err(|_| error!(GuardError::BadTemplate))?;
+        let t = &ctx.accounts.template;
+        require!(h.family == t.family && h.variant == t.variant, GuardError::BadTemplate);
     }
     ctx.accounts.template.finalized = true;
     Ok(())
 }
 
 #[derive(Accounts)]
-#[instruction(unlisted: Pubkey)]
-pub struct SetPin<'info> {
+#[instruction(family: u16, subject: Pubkey)]
+pub struct SetHint<'info> {
     #[account(mut)]
-    pub admin: Signer<'info>,
-    #[account(seeds = [CONFIG_SEED], bump = config.bump, has_one = admin)]
+    pub curator: Signer<'info>,
+    #[account(seeds = [CONFIG_SEED], bump = config.bump, has_one = curator)]
     pub config: Account<'info, GuardConfig>,
     #[account(
         init_if_needed,
-        payer = admin,
-        space = 8 + PoolPin::INIT_SPACE,
-        seeds = [PIN_SEED, unlisted.as_ref()],
+        payer = curator,
+        space = 8 + Hint::INIT_SPACE,
+        seeds = [HINT_SEED, &family.to_le_bytes(), subject.as_ref()],
         bump,
     )]
-    pub pin: Account<'info, PoolPin>,
+    pub hint: Account<'info, Hint>,
     pub system_program: Program<'info, System>,
 }
 
-/// Creates or re-points a pin (a pump token that graduates moves to a new pool).
-pub fn set_pin(ctx: Context<SetPin>, unlisted: Pubkey, pool: Pubkey, base: Pubkey, quote: Pubkey) -> Result<()> {
+/// Creates or re-points a hint (a pump token that graduates moves to a new pool). The program
+/// does not know what a family's keys mean; the curator vouches for them.
+pub fn set_hint(
+    ctx: Context<SetHint>,
+    family: u16,
+    subject: Pubkey,
+    counter: Pubkey,
+    keys: [Pubkey; 4],
+    text0: String,
+    text1: String,
+) -> Result<()> {
     require!(
-        base != quote && (unlisted == base || unlisted == quote),
-        GuardError::BadPin
+        family != 0
+            && subject != counter
+            && render::valid_hint_text(text0.as_bytes())
+            && render::valid_hint_text(text1.as_bytes()),
+        GuardError::BadHint
     );
-    let p = &mut ctx.accounts.pin;
-    p.unlisted = unlisted;
-    p.pool = pool;
-    p.base = base;
-    p.quote = quote;
-    p.bump = ctx.bumps.pin;
+    let h = &mut ctx.accounts.hint;
+    h.family = family;
+    h.subject = subject;
+    h.counter = counter;
+    h.keys = keys;
+    h.text0 = text0;
+    h.text1 = text1;
+    h.bump = ctx.bumps.hint;
     Ok(())
 }
 
 #[derive(Accounts)]
-pub struct RemovePin<'info> {
+pub struct RemoveHint<'info> {
     #[account(mut)]
-    pub admin: Signer<'info>,
-    #[account(seeds = [CONFIG_SEED], bump = config.bump, has_one = admin)]
+    pub curator: Signer<'info>,
+    #[account(seeds = [CONFIG_SEED], bump = config.bump, has_one = curator)]
     pub config: Account<'info, GuardConfig>,
-    #[account(mut, close = admin, seeds = [PIN_SEED, pin.unlisted.as_ref()], bump = pin.bump)]
-    pub pin: Account<'info, PoolPin>,
+    #[account(
+        mut,
+        close = curator,
+        seeds = [HINT_SEED, &hint.family.to_le_bytes(), hint.subject.as_ref()],
+        bump = hint.bump,
+    )]
+    pub hint: Account<'info, Hint>,
 }
 
-pub fn remove_pin(_ctx: Context<RemovePin>) -> Result<()> {
+pub fn remove_hint(_ctx: Context<RemoveHint>) -> Result<()> {
     Ok(())
 }
 

@@ -1,6 +1,6 @@
 //! LiteSVM harness for Guard: the program, a Molpha `Registry` account at its canonical PDA
 //! holding five test node keys, an aggregate-Schnorr signer for those keys, the published
-//! templates from `vectors/render.json`, and a "venue" made of plain token transfers.
+//! templates from `vectors/render.json` (format v2), and a "venue" made of plain token transfers.
 
 #![allow(clippy::result_large_err, clippy::too_many_arguments)]
 
@@ -24,10 +24,13 @@ use molpha_guard::{
     constants::*,
     errors::GuardError,
     render,
-    state::{Policy, PolicyParams, Thresholds},
+    state::{CheckEntry, Hint, MintAlias, Policy, PolicyParams},
 };
 use molpha_verifier::{
-    solana::{registry_account_len, PROGRAM_ID as MOLPHA_PROGRAM_ID, REGISTRY_DISCRIMINATOR, REGISTRY_MEMBER_LEN, REGISTRY_NODES_OFFSET, REGISTRY_SEED_PREFIX},
+    solana::{
+        registry_account_len, PROGRAM_ID as MOLPHA_PROGRAM_ID, REGISTRY_DISCRIMINATOR, REGISTRY_MEMBER_LEN,
+        REGISTRY_NODES_OFFSET, REGISTRY_SEED_PREFIX,
+    },
     Attestation, AttestationPayload, CoalitionKey, SchnorrSignature,
 };
 
@@ -47,6 +50,8 @@ pub const CAT_POOL: Pubkey = Pubkey::from_str_const("EvsNVnUzckXUndTwga3bDmKygQL
 pub const REGISTRY_VERSION: u32 = 5;
 pub const NODE_COUNT: usize = 5;
 pub const TEMPLATE_VERSION: u32 = 1;
+pub const FAMILY_AGG: u16 = 1;
+pub const FAMILY_POOL: u16 = 2;
 pub const T0: i64 = 1_796_238_000;
 
 pub fn root(rel: &str) -> PathBuf {
@@ -105,10 +110,7 @@ pub fn sign(payload: AttestationPayload, nodes: &[usize]) -> (Attestation, Coali
     let s = k + e * x;
     let signers: Vec<_> = nodes.iter().map(|&i| node_xy(i)).collect();
     (
-        Attestation {
-            payload,
-            signature: SchnorrSignature { agg_sig_s: s.b32(), commitment, signers_bitmap: bm },
-        },
+        Attestation { payload, signature: SchnorrSignature { agg_sig_s: s.b32(), commitment, signers_bitmap: bm } },
         molpha_verifier::coalition_key(&signers).unwrap(),
     )
 }
@@ -168,7 +170,11 @@ pub fn spl_transfer(from: &Pubkey, to: &Pubkey, authority: &Pubkey, amount: u64)
     data.extend_from_slice(&amount.to_le_bytes());
     Instruction {
         program_id: TOKEN_PROGRAM_ID,
-        accounts: vec![AccountMeta::new(*from, false), AccountMeta::new(*to, false), AccountMeta::new_readonly(*authority, true)],
+        accounts: vec![
+            AccountMeta::new(*from, false),
+            AccountMeta::new(*to, false),
+            AccountMeta::new_readonly(*authority, true),
+        ],
         data,
     }
 }
@@ -176,7 +182,11 @@ pub fn spl_transfer(from: &Pubkey, to: &Pubkey, authority: &Pubkey, amount: u64)
 pub fn set_cu_limit(units: u32) -> Instruction {
     let mut data = vec![2u8];
     data.extend_from_slice(&units.to_le_bytes());
-    Instruction { program_id: Pubkey::from_str_const("ComputeBudget111111111111111111111111111111"), accounts: vec![], data }
+    Instruction {
+        program_id: Pubkey::from_str_const("ComputeBudget111111111111111111111111111111"),
+        accounts: vec![],
+        data,
+    }
 }
 
 // ---------------------------------------------------------------- PDAs and instructions
@@ -184,8 +194,12 @@ pub fn set_cu_limit(units: u32) -> Instruction {
 pub fn config_pda() -> Pubkey {
     Pubkey::find_program_address(&[CONFIG_SEED], &molpha_guard::ID).0
 }
-pub fn template_pda(version: u32, shape: u8) -> Pubkey {
-    Pubkey::find_program_address(&[TEMPLATE_SEED, &version.to_le_bytes(), &[shape]], &molpha_guard::ID).0
+pub fn template_pda(family: u16, version: u32, variant: u8) -> Pubkey {
+    Pubkey::find_program_address(
+        &[TEMPLATE_SEED, &family.to_le_bytes(), &version.to_le_bytes(), &[variant]],
+        &molpha_guard::ID,
+    )
+    .0
 }
 pub fn policy_pda(owner: &Pubkey, id: u64) -> Pubkey {
     Pubkey::find_program_address(&[POLICY_SEED, owner.as_ref(), &id.to_le_bytes()], &molpha_guard::ID).0
@@ -193,8 +207,8 @@ pub fn policy_pda(owner: &Pubkey, id: u64) -> Pubkey {
 pub fn vault_pda(policy: &Pubkey) -> Pubkey {
     Pubkey::find_program_address(&[VAULT_SEED, policy.as_ref()], &molpha_guard::ID).0
 }
-pub fn pin_pda(unlisted: &Pubkey) -> Pubkey {
-    Pubkey::find_program_address(&[PIN_SEED, unlisted.as_ref()], &molpha_guard::ID).0
+pub fn hint_pda(family: u16, mint: &Pubkey) -> Pubkey {
+    Pubkey::find_program_address(&[HINT_SEED, &family.to_le_bytes(), mint.as_ref()], &molpha_guard::ID).0
 }
 pub fn alias_pda(mint: &Pubkey) -> Pubkey {
     Pubkey::find_program_address(&[ALIAS_SEED, mint.as_ref()], &molpha_guard::ID).0
@@ -204,19 +218,16 @@ fn ix(accounts: impl ToAccountMetas, data: impl InstructionData) -> Instruction 
     Instruction { program_id: molpha_guard::ID, accounts: accounts.to_account_metas(None), data: data.data() }
 }
 
+pub const AGG_PARAMS: [u32; 8] = [150, 1000, 60, 1_000_000, 10, 0, 0, 0];
+pub const POOL_PARAMS: [u32; 8] = [150, 1000, 60, 50_000, 200, 10, 0, 0];
+
+/// The aggregate first, the pool family as the fallback for unlisted mints.
 pub fn default_params() -> PolicyParams {
     PolicyParams {
-        template_version: TEMPLATE_VERSION,
-        thresholds: Thresholds {
-            max_deviation_bps: 150,
-            max_trade_usd: 1000,
-            max_ref_age_s: 60,
-            min_volume_usd: 1_000_000,
-            max_size_bps_volume: 10,
-            min_reserve_usd: 50_000,
-            max_size_bps_reserve: 200,
-            min_tx_1h: 10,
-        },
+        checks: vec![
+            CheckEntry { family: FAMILY_AGG, template_version: TEMPLATE_VERSION, params: AGG_PARAMS },
+            CheckEntry { family: FAMILY_POOL, template_version: TEMPLATE_VERSION, params: POOL_PARAMS },
+        ],
         min_signatures: 3,
         max_attestation_age_s: 45,
         max_future_drift_s: 30,
@@ -231,7 +242,9 @@ pub struct Swap {
     pub out_mint: Pubkey,
     pub in_amount: u64,
     pub min_out: u64,
-    pub pin: Option<Pubkey>,
+    /// The policy entry the agent runs, and the hint account it supplies.
+    pub family: u16,
+    pub hint: Option<Pubkey>,
     pub in_alias: Option<Pubkey>,
     pub out_alias: Option<Pubkey>,
 }
@@ -246,7 +259,7 @@ pub struct Env {
     pub registry: Pubkey,
     pub policy: Pubkey,
     pub vault: Pubkey,
-    pub templates: Vec<Vec<u8>>,
+    pub templates: Vec<(render::Header, Vec<u8>)>,
 }
 
 impl Env {
@@ -257,7 +270,13 @@ impl Env {
         let (registry, bump) = registry_pda(REGISTRY_VERSION);
         svm.set_account(
             registry,
-            Account { lamports: SOL, data: registry_data(REGISTRY_VERSION, bump), owner: MOLPHA_PROGRAM_ID, executable: false, rent_epoch: 0 },
+            Account {
+                lamports: SOL,
+                data: registry_data(REGISTRY_VERSION, bump),
+                owner: MOLPHA_PROGRAM_ID,
+                executable: false,
+                rent_epoch: 0,
+            },
         )
         .unwrap();
         let [admin, owner, agent, maker] = [(); 4].map(|_| Keypair::new());
@@ -267,8 +286,17 @@ impl Env {
         let policy = policy_pda(&owner.pubkey(), 1);
         let vault = vault_pda(&policy);
 
-        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(root("vectors/render.json")).unwrap()).unwrap();
-        let templates = v["templates"].as_array().unwrap().iter().map(|t| hex::decode(t["bodyHex"].as_str().unwrap()).unwrap()).collect();
+        let v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(root("vectors/render.json")).unwrap()).unwrap();
+        let templates = v["templates"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| {
+                let body = hex::decode(t["bodyHex"].as_str().unwrap()).unwrap();
+                (render::validate(&body).unwrap(), body)
+            })
+            .collect();
 
         let mut env = Env { svm, admin, owner, agent, maker, registry, policy, vault, templates };
         env.set_time(T0);
@@ -279,7 +307,12 @@ impl Env {
         let (owner_k, agent_k) = (env.owner.insecure_clone(), env.agent.pubkey());
         env.ok(
             &[ix(
-                molpha_guard::accounts::InitPolicy { owner: owner_k.pubkey(), policy, vault, system_program: system_program::ID },
+                molpha_guard::accounts::InitPolicy {
+                    owner: owner_k.pubkey(),
+                    policy,
+                    vault,
+                    system_program: system_program::ID,
+                },
                 molpha_guard::instruction::InitPolicy { id: 1, agent: agent_k, params: default_params() },
             )],
             &[&owner_k],
@@ -292,18 +325,31 @@ impl Env {
         let a = admin.pubkey();
         self.ok(
             &[ix(
-                molpha_guard::accounts::InitConfig { admin: a, config: config_pda(), system_program: system_program::ID },
+                molpha_guard::accounts::InitConfig {
+                    admin: a,
+                    config: config_pda(),
+                    system_program: system_program::ID,
+                },
                 molpha_guard::instruction::InitConfig {},
             )],
             &[&admin],
         );
-        for body in self.templates.clone() {
-            let shape = body[4];
-            let template = template_pda(TEMPLATE_VERSION, shape);
+        for (h, body) in self.templates.clone() {
+            let template = template_pda(h.family, TEMPLATE_VERSION, h.variant);
             self.ok(
                 &[ix(
-                    molpha_guard::accounts::InitTemplate { admin: a, config: config_pda(), template, system_program: system_program::ID },
-                    molpha_guard::instruction::InitTemplate { version: TEMPLATE_VERSION, shape, len: body.len() as u32 },
+                    molpha_guard::accounts::InitTemplate {
+                        admin: a,
+                        config: config_pda(),
+                        template,
+                        system_program: system_program::ID,
+                    },
+                    molpha_guard::instruction::InitTemplate {
+                        family: h.family,
+                        version: TEMPLATE_VERSION,
+                        variant: h.variant,
+                        len: body.len() as u32,
+                    },
                 )],
                 &[&admin],
             );
@@ -382,20 +428,46 @@ impl Env {
         self.account(mint).unwrap().data[44]
     }
 
-    /// The source id the program expects for `s` under the default (or current) policy.
-    pub fn expected_source_id(&self, s: &Swap) -> [u8; 32] {
-        let real = |m: &Pubkey, alias: Option<Pubkey>| match alias {
-            Some(a) => molpha_guard::state::MintAlias::try_deserialize(&mut &self.account(&a).unwrap().data[..]).unwrap().real,
-            None => *m,
+    fn rendered_mint(&self, m: &Pubkey, alias: Option<Pubkey>) -> [u8; 32] {
+        match alias {
+            Some(a) => MintAlias::try_deserialize(&mut &self.account(&a).unwrap().data[..]).unwrap().real.to_bytes(),
+            None => m.to_bytes(),
+        }
+    }
+
+    pub fn hint_state(&self, key: &Pubkey) -> Option<Hint> {
+        self.account(key).map(|a| Hint::try_deserialize(&mut &a.data[..]).unwrap())
+    }
+
+    /// The variant of `s.family` whose applicability holds with the supplied hint, as a router
+    /// picks it; 0 when none does (the program then refuses).
+    pub fn variant_of(&self, s: &Swap) -> u8 {
+        let (in_name, out_name) =
+            (self.rendered_mint(&s.in_mint, s.in_alias), self.rendered_mint(&s.out_mint, s.out_alias));
+        let hint = s.hint.and_then(|k| self.hint_state(&k));
+        let view = hint.as_ref().map(|h| h.render());
+        let req = render::Request {
+            in_mint: &in_name,
+            out_mint: &out_name,
+            in_amount: 1,
+            min_out: 1,
+            in_decimals: 0,
+            out_decimals: 0,
         };
-        let (in_name, out_name) = (real(&s.in_mint, s.in_alias).to_bytes(), real(&s.out_mint, s.out_alias).to_bytes());
-        let pin = s.pin.map(|p| {
-            let p = molpha_guard::state::PoolPin::try_deserialize(&mut &self.account(&p).unwrap().data[..]).unwrap();
-            render::Pin::from(&p)
-        });
-        let shape = render::shape_of(&in_name, &out_name, pin.as_ref()).unwrap();
-        let body = &self.templates[shape as usize];
-        let (_, used) = render::validate(body).unwrap();
+        self.templates
+            .iter()
+            .filter(|(h, _)| h.family == s.family)
+            .find(|(h, _)| render::applies(h, &req, view.as_ref()))
+            .map_or(0, |(h, _)| h.variant)
+    }
+
+    /// The source id the program expects for `s` under the current policy.
+    pub fn expected_source_id(&self, s: &Swap) -> [u8; 32] {
+        let (in_name, out_name) =
+            (self.rendered_mint(&s.in_mint, s.in_alias), self.rendered_mint(&s.out_mint, s.out_alias));
+        let variant = self.variant_of(s);
+        let (_, body) = self.templates.iter().find(|(h, _)| h.family == s.family && h.variant == variant).unwrap();
+        let hint = s.hint.and_then(|k| self.hint_state(&k));
         let req = render::Request {
             in_mint: &in_name,
             out_mint: &out_name,
@@ -404,8 +476,10 @@ impl Env {
             in_decimals: self.decimals(&s.in_mint),
             out_decimals: self.decimals(&s.out_mint),
         };
-        let params = self.policy_state().params;
-        let values = render::slot_values(shape, used, &req, &(&params.thresholds).into(), pin.as_ref()).unwrap();
+        let policy = self.policy_state();
+        let entry = policy.params.checks.iter().find(|e| e.family == s.family).expect("family in the policy");
+        let values =
+            render::slot_values(body, &req, &entry.params, hint.as_ref().map(|h| h.render()).as_ref()).unwrap();
         render::source_id(body, &values).unwrap()
     }
 
@@ -423,7 +497,7 @@ impl Env {
     }
 
     pub fn open_ix(&self, s: &Swap, att: Attestation, ck: CoalitionKey) -> Instruction {
-        let shape = self.shape_of(s);
+        let variant = self.variant_of(s);
         let agent = self.agent.pubkey();
         ix(
             molpha_guard::accounts::GuardedOpen {
@@ -438,14 +512,19 @@ impl Env {
                 agent_out: self.token_of(&agent, &s.out_mint),
                 in_token_program: TOKEN_PROGRAM_ID,
                 out_token_program: TOKEN_PROGRAM_ID,
-                template: template_pda(TEMPLATE_VERSION, shape),
+                template: template_pda(s.family, TEMPLATE_VERSION, variant),
                 registry: self.registry,
                 instructions: INSTRUCTIONS_SYSVAR,
-                pin: s.pin,
+                hint: s.hint,
                 in_alias: s.in_alias,
                 out_alias: s.out_alias,
             },
-            molpha_guard::instruction::GuardedOpen { in_amount: s.in_amount, min_out: s.min_out, attestation: att, coalition_key: ck },
+            molpha_guard::instruction::GuardedOpen {
+                in_amount: s.in_amount,
+                min_out: s.min_out,
+                attestation: att,
+                coalition_key: ck,
+            },
         )
     }
 
@@ -489,27 +568,76 @@ impl Env {
         self.token(&maker, &s.out_mint, u64::MAX / 4);
     }
 
-    pub fn shape_of(&self, s: &Swap) -> u8 {
-        let pin = s.pin.map(|p| {
-            render::Pin::from(&molpha_guard::state::PoolPin::try_deserialize(&mut &self.account(&p).unwrap().data[..]).unwrap())
-        });
-        let name = |m: &Pubkey, a: Option<Pubkey>| match a {
-            Some(a) => molpha_guard::state::MintAlias::try_deserialize(&mut &self.account(&a).unwrap().data[..]).unwrap().real.to_bytes(),
-            None => m.to_bytes(),
-        };
-        render::shape_of(&name(&s.in_mint, s.in_alias), &name(&s.out_mint, s.out_alias), pin.as_ref()).unwrap()
+    pub fn set_hint_ix(
+        &self,
+        curator: &Pubkey,
+        family: u16,
+        subject: Pubkey,
+        counter: Pubkey,
+        keys: [Pubkey; 4],
+        text0: &str,
+        text1: &str,
+    ) -> Instruction {
+        ix(
+            molpha_guard::accounts::SetHint {
+                curator: *curator,
+                config: config_pda(),
+                hint: hint_pda(family, &subject),
+                system_program: system_program::ID,
+            },
+            molpha_guard::instruction::SetHint {
+                family,
+                subject,
+                counter,
+                keys,
+                text0: text0.into(),
+                text1: text1.into(),
+            },
+        )
     }
 
-    pub fn set_pin_ix(&self, unlisted: Pubkey, pool: Pubkey, base: Pubkey, quote: Pubkey) -> Instruction {
-        ix(
-            molpha_guard::accounts::SetPin { admin: self.admin.pubkey(), config: config_pda(), pin: pin_pda(&unlisted), system_program: system_program::ID },
-            molpha_guard::instruction::SetPin { unlisted, pool, base, quote },
+    /// A cg.pool hint for an unlisted mint pinned to a pool (as `guardcheck.PoolHint` builds it).
+    pub fn pool_hint_ix(&self, unlisted: Pubkey, pool: Pubkey, base: Pubkey, quote: Pubkey) -> Instruction {
+        let (counter, field) = if unlisted == base {
+            (quote, "quote_token_price_base_token")
+        } else {
+            (base, "base_token_price_quote_token")
+        };
+        self.set_hint_ix(
+            &self.admin.pubkey(),
+            FAMILY_POOL,
+            unlisted,
+            counter,
+            [pool, base, quote, Pubkey::default()],
+            field,
+            "",
         )
+    }
+
+    pub fn remove_hint_ix(&self, curator: &Pubkey, family: u16, subject: &Pubkey) -> Instruction {
+        ix(
+            molpha_guard::accounts::RemoveHint {
+                curator: *curator,
+                config: config_pda(),
+                hint: hint_pda(family, subject),
+            },
+            molpha_guard::instruction::RemoveHint {},
+        )
+    }
+
+    pub fn admin_ix(&self, data: impl InstructionData) -> Instruction {
+        ix(molpha_guard::accounts::AdminOnly { admin: self.admin.pubkey(), config: config_pda() }, data)
     }
 
     pub fn set_alias_ix(&self, mint: Pubkey, real: Pubkey) -> Instruction {
         ix(
-            molpha_guard::accounts::SetAlias { admin: self.admin.pubkey(), config: config_pda(), mint, alias: alias_pda(&mint), system_program: system_program::ID },
+            molpha_guard::accounts::SetAlias {
+                admin: self.admin.pubkey(),
+                config: config_pda(),
+                mint,
+                alias: alias_pda(&mint),
+                system_program: system_program::ID,
+            },
             molpha_guard::instruction::SetAlias { real },
         )
     }
@@ -552,7 +680,9 @@ pub fn expect_err(r: TransactionResult, err: GuardError) {
     let want = anchor_lang::error::ERROR_CODE_OFFSET + err as u32;
     match r {
         Ok(_) => panic!("expected {err:?}, transaction succeeded"),
-        Err(f) => assert_eq!(custom_code(&f), Some(want), "expected {err:?}, got {:?}\n{}", f.err, f.meta.logs.join("\n")),
+        Err(f) => {
+            assert_eq!(custom_code(&f), Some(want), "expected {err:?}, got {:?}\n{}", f.err, f.meta.logs.join("\n"))
+        }
     }
 }
 
@@ -560,7 +690,13 @@ pub fn expect_err(r: TransactionResult, err: GuardError) {
 pub fn expect_anchor_err(r: TransactionResult, code: anchor_lang::error::ErrorCode) {
     match r {
         Ok(_) => panic!("expected {code:?}, transaction succeeded"),
-        Err(f) => assert_eq!(custom_code(&f), Some(code as u32), "expected {code:?}, got {:?}\n{}", f.err, f.meta.logs.join("\n")),
+        Err(f) => assert_eq!(
+            custom_code(&f),
+            Some(code as u32),
+            "expected {code:?}, got {:?}\n{}",
+            f.err,
+            f.meta.logs.join("\n")
+        ),
     }
 }
 
