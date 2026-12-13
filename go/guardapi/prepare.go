@@ -44,6 +44,20 @@ type Prepared struct {
 	Named    guardcheck.Request
 	Decimals guardcheck.Decimals
 	Policy   *guardcheck.Policy
+	// Accounts are the Guard accounts guarded_open takes for this check, so a client builds it without
+	// reading Guard state.
+	Accounts OpenAccounts
+}
+
+// OpenAccounts are guarded_open's accounts that depend on the check: the template, the hint the
+// render used, the aliases of aliased mints, and each mint's token program.
+type OpenAccounts struct {
+	Template        guardcheck.Pubkey
+	Hint            *guardcheck.Pubkey
+	InAlias         *guardcheck.Pubkey
+	OutAlias        *guardcheck.Pubkey
+	InTokenProgram  guardcheck.Pubkey
+	OutTokenProgram guardcheck.Pubkey
 }
 
 // Preparer prepares checks against one Guard program, rendering only the enabled curated templates.
@@ -158,6 +172,8 @@ func (s *Preparer) Prepare(ctx context.Context, req Request) (*Prepared, *Error)
 			decimals.Out = d
 		}
 	}
+	// Read now: accs is reused for the second batch below.
+	inTokenProgram, outTokenProgram := accs[req.InMint].Owner, accs[req.OutMint].Owner
 	named := guardcheck.Request{InMint: s.alias(req.InMint, accs[inAlias]), OutMint: s.alias(req.OutMint, accs[outAlias]),
 		InAmount: req.InAmount, MinOut: req.MinOut}
 	if named.InMint == named.OutMint {
@@ -248,7 +264,24 @@ func (s *Preparer) Prepare(ctx context.Context, req Request) (*Prepared, *Error)
 		}
 		return nil, fail(http.StatusInternalServerError, "render_mismatch", "the rendered check does not match its own template %s", curated.Name)
 	}
-	return &Prepared{Choice: choice, Rendered: rendered, Curated: curated, Quorum: quorum, Named: named, Decimals: decimals, Policy: policy}, nil
+	open := OpenAccounts{
+		Template:        guardcheck.TemplatePDA(s.program, k.Family, k.Version, k.Variant),
+		InTokenProgram:  inTokenProgram,
+		OutTokenProgram: outTokenProgram,
+	}
+	if choice.Hint != nil {
+		h := guardcheck.HintPDA(s.program, k.Family, choice.Hint.Subject)
+		open.Hint = &h
+	}
+	// An alias account is passed only when it renames the mint: the program renders whatever it is given.
+	if named.InMint != req.InMint {
+		open.InAlias = &inAlias
+	}
+	if named.OutMint != req.OutMint {
+		open.OutAlias = &outAlias
+	}
+	return &Prepared{Choice: choice, Rendered: rendered, Curated: curated, Quorum: quorum, Named: named, Decimals: decimals,
+		Policy: policy, Accounts: open}, nil
 }
 
 // alias is the mint a devnet test mint renders as, or mint itself.

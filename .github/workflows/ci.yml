@@ -27,6 +27,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @molpha-guard/template typecheck
       - run: pnpm --filter @molpha-guard/template test
+      - run: pnpm --filter @molpha/guard typecheck
+      - run: pnpm --filter @molpha/guard test
 
   go:
     runs-on: ubuntu-latest
@@ -53,4 +55,6 @@ jobs:
           cargo install --locked anchor-cli --version 1.2.1
       - run: cargo test -p molpha_guard
       - run: anchor build
+      - name: Client IDL copy is current
+        run: diff <(jq -S . target/idl/molpha_guard.json) <(jq -S . packages/client/test/molpha_guard.idl.json)
       - run: cargo test -p guard-tests

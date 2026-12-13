@@ -57,6 +57,7 @@ type Service struct {
 type Result struct {
 	Prepared     *Prepared
 	RoundID      string
+	Registry     guardcheck.Pubkey // the Molpha registry of the attestation's version (guarded_open's registry)
 	Attestation  json.RawMessage
 	Value        [32]byte
 	CoalitionKey CoalitionKey
@@ -307,7 +308,8 @@ func (s *Service) Check(ctx context.Context, req Request, auth *CallerAuth, h ht
 	s.Log.Info("guard-api: check done", "template", p.Curated.Name, "sourceId", sourceID, "roundId", inner.Data.RoundID,
 		"verdict", Verdict(value).Name, "pay", string(pay))
 	return &Outcome{Paid: pay, Result: &Result{Prepared: p, RoundID: inner.Data.RoundID, Attestation: inner.Data.Attestation,
-		Value: value, CoalitionKey: ck, Paid: pay, Header: pass}}, nil
+		Registry: RegistryPDA(s.MolphaProgram, att.Payload.RegistryVersion),
+		Value:    value, CoalitionKey: ck, Paid: pay, Header: pass}}, nil
 }
 
 // neverSent reports whether a request failed before it reached the gateway: the connection was never

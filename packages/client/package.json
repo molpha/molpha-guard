@@ -1,0 +1,23 @@
+{
+  "name": "@molpha/guard",
+  "version": "0.1.0",
+  "description": "Molpha Guard client: run a Guard check through the Guard API and bracket a swap with guarded_open and guarded_close.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@noble/curves": "2.4.0",
+    "@noble/hashes": "2.4.0",
+    "@solana/web3.js": "1.98.4"
+  },
+  "devDependencies": {
+    "@anchor-lang/core": "1.2.1",
+    "@types/node": "24.10.1",
+    "typescript": "5.9.3"
+  }
+}

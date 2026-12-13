@@ -97,6 +97,36 @@ type RenderData struct {
 	SourceID string          `json:"sourceId"`
 	Source   json.RawMessage `json:"source"`
 	Request  RequestJSON     `json:"request"`
+	Accounts AccountsJSON    `json:"accounts"`
+}
+
+// AccountsJSON are guarded_open's check-dependent accounts. Optional ones are omitted when the
+// instruction takes none.
+type AccountsJSON struct {
+	Template        string `json:"template"`
+	Hint            string `json:"hint,omitempty"`
+	InAlias         string `json:"inAlias,omitempty"`
+	OutAlias        string `json:"outAlias,omitempty"`
+	InTokenProgram  string `json:"inTokenProgram"`
+	OutTokenProgram string `json:"outTokenProgram"`
+	// Registry is on /v1/check only: it depends on the attestation's registry version.
+	Registry string `json:"registry,omitempty"`
+}
+
+func accountsJSON(p *Prepared, registry *guardcheck.Pubkey) AccountsJSON {
+	a := p.Accounts
+	out := AccountsJSON{Template: a.Template.String(), InTokenProgram: a.InTokenProgram.String(), OutTokenProgram: a.OutTokenProgram.String()}
+	opt := func(k *guardcheck.Pubkey) string {
+		if k == nil {
+			return ""
+		}
+		return k.String()
+	}
+	out.Hint, out.InAlias, out.OutAlias = opt(a.Hint), opt(a.InAlias), opt(a.OutAlias)
+	if registry != nil {
+		out.Registry = registry.String()
+	}
+	return out
 }
 
 // CoalitionKeyJSON is the coalition key guarded_open takes.
@@ -114,6 +144,7 @@ type CheckData struct {
 	Attestation  json.RawMessage  `json:"attestation"`
 	CoalitionKey CoalitionKeyJSON `json:"coalitionKey"`
 	Request      RequestJSON      `json:"request"`
+	Accounts     AccountsJSON     `json:"accounts"`
 	PaidBy       Pay              `json:"paidBy"`
 }
 
@@ -133,6 +164,7 @@ func (s *Server) serveInfo(w http.ResponseWriter, r *http.Request) {
 	}
 	out := struct {
 		Network       string      `json:"network,omitempty"`
+		GatewayPDA    string      `json:"gatewayPda,omitempty"`
 		GuardProgram  string      `json:"guardProgram"`
 		MolphaProgram string      `json:"molphaProgram"`
 		Gateway       string      `json:"gateway"`
@@ -142,6 +174,8 @@ func (s *Server) serveInfo(w http.ResponseWriter, r *http.Request) {
 		Templates: []tpl{}, Sponsored: []sponsored{}}
 	if info, err := svc.Gateway.Info(r.Context()); err == nil {
 		out.Network = info.Network
+		// RequestAuth signs over the gateway's PDA (MOLPHA_REQAUTH_V1).
+		out.GatewayPDA = info.GatewayPDA.String()
 	}
 	for _, c := range svc.Preparer.Enabled() {
 		out.Templates = append(out.Templates, tpl{Name: c.Name, Family: c.Family, Variant: c.Variant, Version: c.Version, Keccak: "0x" + hex.EncodeToString(c.Keccak[:])})
@@ -168,6 +202,7 @@ func (s *Server) serveRender(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Molpha-Source-Id", sourceIDHex(p))
 	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "data": RenderData{
 		Check: checkJSON(p), SourceID: sourceIDHex(p), Source: json.RawMessage(p.Rendered.Canonical), Request: s.echo(req, p),
+		Accounts: accountsJSON(p, nil),
 	}})
 }
 
@@ -197,7 +232,7 @@ func (s *Server) serveCheck(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"status": "completed", "data": CheckData{
 		Verdict: v, Check: checkJSON(p), SourceID: sourceIDHex(p), RoundID: res.RoundID, Attestation: res.Attestation,
 		CoalitionKey: CoalitionKeyJSON{X: "0x" + hex.EncodeToString(res.CoalitionKey.X[:]), Y: "0x" + hex.EncodeToString(res.CoalitionKey.Y[:])},
-		Request:      s.echo(req, p), PaidBy: res.Paid,
+		Request:      s.echo(req, p), Accounts: accountsJSON(p, &res.Registry), PaidBy: res.Paid,
 	}})
 }
 

@@ -337,3 +337,44 @@ func TestPolicyWithoutChecks(t *testing.T) {
 	req.Family = u16(1)
 	wantErr(t, s, req, false, http.StatusUnprocessableEntity, "no_applicable_check")
 }
+
+func TestOpenAccounts(t *testing.T) {
+	s, chain, f := setup(t)
+	p := mustPrepare(t, s, policyReq(f, SOL, USDC))
+	a := p.Accounts
+	if a.Template != f.AggTpl || a.Hint != nil || a.InAlias != nil || a.OutAlias != nil {
+		t.Fatalf("aggregate accounts %+v", a)
+	}
+	if a.InTokenProgram != TokenProgram || a.OutTokenProgram != TokenProgram {
+		t.Fatalf("token programs %s %s", a.InTokenProgram, a.OutTokenProgram)
+	}
+
+	// A hinted check names the hint the render used, at its PDA.
+	req := policyReq(f, USDC, Pump)
+	req.Family = u16(2)
+	a = mustPrepare(t, s, req).Accounts
+	if a.Template != f.PoolTpl || a.Hint == nil || *a.Hint != f.PumpHint {
+		t.Fatalf("pool accounts %+v", a)
+	}
+
+	// An aliased mint names its alias; a mint whose alias account names another mint does not.
+	a = mustPrepare(t, s, policyReq(f, TestUSDC, SOL)).Accounts
+	if a.InAlias == nil || *a.InAlias != f.Alias || a.OutAlias != nil {
+		t.Fatalf("alias accounts %+v", a)
+	}
+	a = mustPrepare(t, s, policyReq(f, SOL, TestUSDC)).Accounts
+	if a.OutAlias == nil || *a.OutAlias != f.Alias || a.InAlias != nil {
+		t.Fatalf("out alias accounts %+v", a)
+	}
+	chain.Put(guardcheck.AliasPDA(f.Program, Unknown), f.Program, chain.Data(f.Alias))
+	if a = mustPrepare(t, s, policyReq(f, Unknown, SOL)).Accounts; a.InAlias != nil {
+		t.Fatalf("foreign alias passed %+v", a)
+	}
+
+	// A Token-2022 mint names its own program.
+	s, chain, f = setup(t)
+	chain.Put(USDC, token2022Program, chain.Data(USDC))
+	if a = mustPrepare(t, s, policyReq(f, SOL, USDC)).Accounts; a.OutTokenProgram != token2022Program || a.InTokenProgram != TokenProgram {
+		t.Fatalf("token-2022 accounts %+v", a)
+	}
+}
