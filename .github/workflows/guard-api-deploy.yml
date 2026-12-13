@@ -1,8 +1,9 @@
 name: Guard API deploy
 
-# Manual only: runs the chosen image on the environment's host behind Caddy (TLS for GUARD_API_DOMAIN).
-# Every setting comes from the GitHub environment (guard-api-dev or guard-api-main); see
-# docs/guard-api-deploy.md. Secrets are written to a 0600 env file on the host, never echoed.
+# Manual only: runs the chosen image on the gateway's host, on the gateway's Docker network, behind the
+# gateway's Caddy (a site file in its sites/ folder; TLS for GUARD_API_DOMAIN). Every setting comes from
+# the GitHub environment (guard-api-dev or guard-api-main); see docs/guard-api-deploy.md. Secrets are
+# written to a 0600 env file on the host, never echoed.
 on:
   workflow_dispatch:
     inputs:
@@ -33,7 +34,7 @@ jobs:
           GUARD_API_HOST: ${{ vars.GUARD_API_HOST }}
           GUARD_API_SSH_USER: ${{ vars.GUARD_API_SSH_USER }}
           GUARD_API_DOMAIN: ${{ vars.GUARD_API_DOMAIN }}
-          MOLPHA_GATEWAY_URL: ${{ vars.MOLPHA_GATEWAY_URL }}
+          GATEWAY_CONTAINER: ${{ vars.GATEWAY_CONTAINER || 'molpha-gateway' }}
           MOLPHA_PROGRAM_ID: ${{ vars.MOLPHA_PROGRAM_ID }}
           GUARD_PROGRAM_ID: ${{ vars.GUARD_PROGRAM_ID }}
           SPONSORED_POLICIES: ${{ vars.SPONSORED_POLICIES }}
@@ -45,7 +46,7 @@ jobs:
           HAS_DELEGATE: ${{ secrets.SPONSOR_DELEGATE_KEY != '' }}
         run: |
           missing=""
-          for v in GUARD_API_HOST GUARD_API_SSH_USER GUARD_API_DOMAIN MOLPHA_GATEWAY_URL MOLPHA_PROGRAM_ID GUARD_PROGRAM_ID; do
+          for v in GUARD_API_HOST GUARD_API_SSH_USER GUARD_API_DOMAIN MOLPHA_PROGRAM_ID GUARD_PROGRAM_ID; do
             [ -n "${!v}" ] || missing="$missing $v"
           done
           for s in SSH_KEY:GUARD_API_SSH_PRIVATE_KEY GHCR_TOKEN:GHCR_TOKEN RPC:SOLANA_RPC_URL CG_KEY:CG_KEY; do
@@ -62,6 +63,9 @@ jobs:
           fi
           case "$GUARD_API_DOMAIN" in
             *[!A-Za-z0-9.-]*) echo "::error::GUARD_API_DOMAIN may only hold letters, digits, dots and hyphens"; exit 1 ;;
+          esac
+          case "$GATEWAY_CONTAINER" in
+            *[!A-Za-z0-9_.-]*) echo "::error::GATEWAY_CONTAINER may only hold letters, digits, dots, underscores and hyphens"; exit 1 ;;
           esac
           case "${{ inputs.image_tag }}" in
             *[!A-Za-z0-9._-]*) echo "::error::image_tag may only hold letters, digits, dots, underscores and hyphens"; exit 1 ;;
@@ -85,12 +89,13 @@ jobs:
           GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
           IMAGE_REF: ghcr.io/${{ github.repository }}/guard-api:${{ inputs.image_tag }}
           GUARD_API_DOMAIN: ${{ vars.GUARD_API_DOMAIN }}
-          GUARD_API_TLS_EMAIL: ${{ vars.GUARD_API_TLS_EMAIL }}
+          GATEWAY_CONTAINER: ${{ vars.GATEWAY_CONTAINER || 'molpha-gateway' }}
           # The service's own settings: written to the env file as they stand.
           SOLANA_RPC_URL: ${{ secrets.SOLANA_RPC_URL }}
           CG_KEY: ${{ secrets.CG_KEY }}
           SPONSOR_DELEGATE_KEY: ${{ secrets.SPONSOR_DELEGATE_KEY }}
-          MOLPHA_GATEWAY_URL: ${{ vars.MOLPHA_GATEWAY_URL }}
+          # Default: the gateway container on the shared Docker network, no TLS hop.
+          MOLPHA_GATEWAY_URL: ${{ vars.MOLPHA_GATEWAY_URL || format('http://{0}:8080', vars.GATEWAY_CONTAINER || 'molpha-gateway') }}
           MOLPHA_PROGRAM_ID: ${{ vars.MOLPHA_PROGRAM_ID }}
           GUARD_PROGRAM_ID: ${{ vars.GUARD_PROGRAM_ID }}
           GUARD_TEMPLATES: ${{ vars.GUARD_TEMPLATES }}
@@ -113,7 +118,7 @@ jobs:
               "GHCR_TOKEN=$GHCR_TOKEN" \
               "IMAGE_REF=$IMAGE_REF" \
               "GUARD_API_DOMAIN=$GUARD_API_DOMAIN" \
-              "GUARD_API_TLS_EMAIL=$GUARD_API_TLS_EMAIL"
+              "GATEWAY_CONTAINER=$GATEWAY_CONTAINER"
             # The env file's body, one KEY=value per line (docker --env-file takes values literally).
             printf 'ENV_BODY=%q\n' "$(
               for v in $service_vars; do
@@ -123,38 +128,30 @@ jobs:
             )"
             cat <<'REMOTE'
           set -euo pipefail
+          fail() { echo "$*" >&2; exit 1; }
 
-          if ! command -v docker >/dev/null 2>&1; then
-            apt-get update
-            apt-get install -y ca-certificates curl gnupg
-            install -m 0755 -d /etc/apt/keyrings
-            curl -fsSL https://download.docker.com/linux/ubuntu/gpg | gpg --dearmor -o /etc/apt/keyrings/docker.gpg
-            chmod a+r /etc/apt/keyrings/docker.gpg
-            . /etc/os-release
-            echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu $VERSION_CODENAME stable" > /etc/apt/sources.list.d/docker.list
-            apt-get update
-            apt-get install -y docker-ce docker-ce-cli containerd.io
-            systemctl enable --now docker
-          fi
+          # The gateway's deploy owns Docker, the network and Caddy on this host; this only adds to them.
+          command -v docker >/dev/null 2>&1 || fail "no Docker on this host: is it the gateway's host?"
+          NAME=guard-api
+          NET="$GATEWAY_CONTAINER-net"
+          CADDY="$GATEWAY_CONTAINER-caddy"
+          GW_CADDY_DIR=/var/lib/molpha-gateway/caddy
+          SITES="$GW_CADDY_DIR/sites"
+          [ "$(docker inspect -f '{{.State.Running}}' "$CADDY" 2>/dev/null)" = "true" ] \
+            || fail "the gateway's Caddy ($CADDY) is not running: deploy the gateway first"
+          docker network inspect "$NET" >/dev/null 2>&1 || fail "no Docker network $NET: deploy the gateway first"
+          grep -q '^import /etc/caddy/sites/\*\.caddy' "$GW_CADDY_DIR/Caddyfile" 2>/dev/null && [ -d "$SITES" ] \
+            || fail "the gateway's Caddy does not import $SITES: deploy a gateway whose deploy has the sites/ import"
 
           BASE=/var/lib/molpha-guard-api
-          NAME=guard-api
-          NET=guard-api-net
-          install -m 755 -d "$BASE" "$BASE/caddy" "$BASE/caddy/data" "$BASE/caddy/config"
+          install -m 755 -d "$BASE"
           install -m 700 -d "$BASE/secrets"
           ( umask 077; printf '%s\n' "$ENV_BODY" > "$BASE/secrets/guard-api.env" )
           unset ENV_BODY
 
-          {
-            if [ -n "${GUARD_API_TLS_EMAIL:-}" ]; then printf '{\n    email %s\n}\n\n' "$GUARD_API_TLS_EMAIL"; fi
-            printf '%s {\n    encode zstd gzip\n    reverse_proxy %s:8090\n}\n' "$GUARD_API_DOMAIN" "$NAME"
-          } > "$BASE/caddy/Caddyfile"
-
-          docker network create "$NET" >/dev/null 2>&1 || true
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USERNAME" --password-stdin >/dev/null
           docker pull "$IMAGE_REF"
           docker logout ghcr.io >/dev/null
-          docker pull caddy:2-alpine
 
           docker rm -f "$NAME" >/dev/null 2>&1 || true
           docker run -d \
@@ -162,32 +159,33 @@ jobs:
             --restart unless-stopped \
             --network "$NET" \
             -p 127.0.0.1:8090:8090 \
-            -p 127.0.0.1:9090:9090 \
+            -p 127.0.0.1:9190:9090 \
             --env-file "$BASE/secrets/guard-api.env" \
             "$IMAGE_REF" >/dev/null
 
-          docker rm -f "$NAME-caddy" >/dev/null 2>&1 || true
-          docker run -d \
-            --name "$NAME-caddy" \
-            --restart unless-stopped \
-            --network "$NET" \
-            -p 80:80 -p 443:443 -p 443:443/udp \
-            -v "$BASE/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" \
-            -v "$BASE/caddy/data:/data" \
-            -v "$BASE/caddy/config:/config" \
-            caddy:2-alpine >/dev/null
-          docker exec "$NAME-caddy" caddy validate --config /etc/caddy/Caddyfile >/dev/null
-
+          healthy=""
           for i in $(seq 1 20); do
-            if docker exec "$NAME" wget -qO- http://127.0.0.1:8090/health >/dev/null 2>&1; then
-              echo "guard-api is up ($IMAGE_REF)"
-              exit 0
-            fi
+            if docker exec "$NAME" wget -qO- http://127.0.0.1:8090/health >/dev/null 2>&1; then healthy=1; break; fi
             sleep 2
           done
-          echo "guard-api did not become healthy; last log lines:" >&2
-          docker logs --tail 30 "$NAME" >&2
-          exit 1
+          if [ -z "$healthy" ]; then
+            echo "guard-api did not become healthy; last log lines:" >&2
+            docker logs --tail 30 "$NAME" >&2
+            exit 1
+          fi
+
+          # The site block, swapped in only if the gateway's Caddy accepts the whole config with it.
+          site="$SITES/guard-api.caddy"
+          old=""
+          [ -f "$site" ] && old=$(cat "$site")
+          printf '%s {\n    encode zstd gzip\n    reverse_proxy %s:8090\n}\n' "$GUARD_API_DOMAIN" "$NAME" > "$site.new"
+          mv "$site.new" "$site"
+          if ! docker exec "$CADDY" caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1; then
+            if [ -n "$old" ]; then printf '%s\n' "$old" > "$site"; else rm -f "$site"; fi
+            fail "the gateway's Caddy refuses the guard-api site block; it was not added"
+          fi
+          docker exec "$CADDY" caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
+          echo "guard-api is up ($IMAGE_REF) behind $CADDY as $GUARD_API_DOMAIN"
           REMOTE
           } | ssh "$GUARD_API_SSH_USER@$GUARD_API_HOST" bash -s
 
