@@ -1,0 +1,210 @@
+name: Guard API deploy
+
+# Manual only: runs the chosen image on the environment's host behind Caddy (TLS for GUARD_API_DOMAIN).
+# Every setting comes from the GitHub environment (guard-api-dev or guard-api-main); see
+# docs/guard-api-deploy.md. Secrets are written to a 0600 env file on the host, never echoed.
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: GitHub environment to deploy
+        type: choice
+        options: [guard-api-dev, guard-api-main]
+        required: true
+      image_tag:
+        description: Image tag (main, sha-xxxxxxx or a version)
+        required: true
+        default: main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: guard-api-deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    environment: ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check settings
+        env:
+          GUARD_API_HOST: ${{ vars.GUARD_API_HOST }}
+          GUARD_API_SSH_USER: ${{ vars.GUARD_API_SSH_USER }}
+          GUARD_API_DOMAIN: ${{ vars.GUARD_API_DOMAIN }}
+          MOLPHA_GATEWAY_URL: ${{ vars.MOLPHA_GATEWAY_URL }}
+          MOLPHA_PROGRAM_ID: ${{ vars.MOLPHA_PROGRAM_ID }}
+          GUARD_PROGRAM_ID: ${{ vars.GUARD_PROGRAM_ID }}
+          SPONSORED_POLICIES: ${{ vars.SPONSORED_POLICIES }}
+          SPONSOR_OWNER: ${{ vars.SPONSOR_OWNER }}
+          HAS_SSH_KEY: ${{ secrets.GUARD_API_SSH_PRIVATE_KEY != '' }}
+          HAS_GHCR_TOKEN: ${{ secrets.GHCR_TOKEN != '' }}
+          HAS_RPC: ${{ secrets.SOLANA_RPC_URL != '' }}
+          HAS_CG_KEY: ${{ secrets.CG_KEY != '' }}
+          HAS_DELEGATE: ${{ secrets.SPONSOR_DELEGATE_KEY != '' }}
+        run: |
+          missing=""
+          for v in GUARD_API_HOST GUARD_API_SSH_USER GUARD_API_DOMAIN MOLPHA_GATEWAY_URL MOLPHA_PROGRAM_ID GUARD_PROGRAM_ID; do
+            [ -n "${!v}" ] || missing="$missing $v"
+          done
+          for s in SSH_KEY:GUARD_API_SSH_PRIVATE_KEY GHCR_TOKEN:GHCR_TOKEN RPC:SOLANA_RPC_URL CG_KEY:CG_KEY; do
+            flag="HAS_${s%%:*}"
+            [ "${!flag}" = "true" ] || missing="$missing ${s#*:}"
+          done
+          if [ -n "$SPONSORED_POLICIES" ]; then
+            [ -n "$SPONSOR_OWNER" ] || missing="$missing SPONSOR_OWNER"
+            [ "$HAS_DELEGATE" = "true" ] || missing="$missing SPONSOR_DELEGATE_KEY"
+          fi
+          if [ -n "$missing" ]; then
+            echo "::error::missing in environment ${{ inputs.environment }}:$missing"
+            exit 1
+          fi
+          case "$GUARD_API_DOMAIN" in
+            *[!A-Za-z0-9.-]*) echo "::error::GUARD_API_DOMAIN may only hold letters, digits, dots and hyphens"; exit 1 ;;
+          esac
+          case "${{ inputs.image_tag }}" in
+            *[!A-Za-z0-9._-]*) echo "::error::image_tag may only hold letters, digits, dots, underscores and hyphens"; exit 1 ;;
+          esac
+
+      - name: Configure SSH
+        env:
+          GUARD_API_SSH_PRIVATE_KEY: ${{ secrets.GUARD_API_SSH_PRIVATE_KEY }}
+          GUARD_API_HOST: ${{ vars.GUARD_API_HOST }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$GUARD_API_SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H "$GUARD_API_HOST" >> ~/.ssh/known_hosts
+
+      - name: Deploy container
+        env:
+          GUARD_API_HOST: ${{ vars.GUARD_API_HOST }}
+          GUARD_API_SSH_USER: ${{ vars.GUARD_API_SSH_USER }}
+          GHCR_USERNAME: ${{ vars.GHCR_USERNAME || github.repository_owner }}
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          IMAGE_REF: ghcr.io/${{ github.repository }}/guard-api:${{ inputs.image_tag }}
+          GUARD_API_DOMAIN: ${{ vars.GUARD_API_DOMAIN }}
+          GUARD_API_TLS_EMAIL: ${{ vars.GUARD_API_TLS_EMAIL }}
+          # The service's own settings: written to the env file as they stand.
+          SOLANA_RPC_URL: ${{ secrets.SOLANA_RPC_URL }}
+          CG_KEY: ${{ secrets.CG_KEY }}
+          SPONSOR_DELEGATE_KEY: ${{ secrets.SPONSOR_DELEGATE_KEY }}
+          MOLPHA_GATEWAY_URL: ${{ vars.MOLPHA_GATEWAY_URL }}
+          MOLPHA_PROGRAM_ID: ${{ vars.MOLPHA_PROGRAM_ID }}
+          GUARD_PROGRAM_ID: ${{ vars.GUARD_PROGRAM_ID }}
+          GUARD_TEMPLATES: ${{ vars.GUARD_TEMPLATES }}
+          CG_PER_SECOND: ${{ vars.CG_PER_SECOND }}
+          CG_PER_MINUTE: ${{ vars.CG_PER_MINUTE }}
+          CG_PER_DAY: ${{ vars.CG_PER_DAY }}
+          SPONSOR_OWNER: ${{ vars.SPONSOR_OWNER }}
+          SPONSORED_POLICIES: ${{ vars.SPONSORED_POLICIES }}
+          SPONSOR_PER_DAY: ${{ vars.SPONSOR_PER_DAY }}
+          RATE_PER_ADDRESS: ${{ vars.RATE_PER_ADDRESS }}
+        run: |
+          service_vars="SOLANA_RPC_URL CG_KEY SPONSOR_DELEGATE_KEY MOLPHA_GATEWAY_URL MOLPHA_PROGRAM_ID GUARD_PROGRAM_ID GUARD_TEMPLATES CG_PER_SECOND CG_PER_MINUTE CG_PER_DAY SPONSOR_OWNER SPONSORED_POLICIES SPONSOR_PER_DAY RATE_PER_ADDRESS"
+          for v in $service_vars; do
+            case "${!v}" in *$'\n'*|*$'\r'*) echo "::error::$v holds a line break"; exit 1 ;; esac
+          done
+          {
+            # Shell-quoted, so no value is parsed by the remote shell.
+            printf 'export %q\n' \
+              "GHCR_USERNAME=$GHCR_USERNAME" \
+              "GHCR_TOKEN=$GHCR_TOKEN" \
+              "IMAGE_REF=$IMAGE_REF" \
+              "GUARD_API_DOMAIN=$GUARD_API_DOMAIN" \
+              "GUARD_API_TLS_EMAIL=$GUARD_API_TLS_EMAIL"
+            # The env file's body, one KEY=value per line (docker --env-file takes values literally).
+            printf 'ENV_BODY=%q\n' "$(
+              for v in $service_vars; do
+                [ -n "${!v}" ] && printf '%s=%s\n' "$v" "${!v}"
+              done
+              printf 'GUARD_API_LISTEN=:8090\nMETRICS_LISTEN=:9090\nTRUSTED_PROXIES=172.16.0.0/12\n'
+            )"
+            cat <<'REMOTE'
+          set -euo pipefail
+
+          if ! command -v docker >/dev/null 2>&1; then
+            apt-get update
+            apt-get install -y ca-certificates curl gnupg
+            install -m 0755 -d /etc/apt/keyrings
+            curl -fsSL https://download.docker.com/linux/ubuntu/gpg | gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+            chmod a+r /etc/apt/keyrings/docker.gpg
+            . /etc/os-release
+            echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu $VERSION_CODENAME stable" > /etc/apt/sources.list.d/docker.list
+            apt-get update
+            apt-get install -y docker-ce docker-ce-cli containerd.io
+            systemctl enable --now docker
+          fi
+
+          BASE=/var/lib/molpha-guard-api
+          NAME=guard-api
+          NET=guard-api-net
+          install -m 755 -d "$BASE" "$BASE/caddy" "$BASE/caddy/data" "$BASE/caddy/config"
+          install -m 700 -d "$BASE/secrets"
+          ( umask 077; printf '%s\n' "$ENV_BODY" > "$BASE/secrets/guard-api.env" )
+          unset ENV_BODY
+
+          {
+            if [ -n "${GUARD_API_TLS_EMAIL:-}" ]; then printf '{\n    email %s\n}\n\n' "$GUARD_API_TLS_EMAIL"; fi
+            printf '%s {\n    encode zstd gzip\n    reverse_proxy %s:8090\n}\n' "$GUARD_API_DOMAIN" "$NAME"
+          } > "$BASE/caddy/Caddyfile"
+
+          docker network create "$NET" >/dev/null 2>&1 || true
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USERNAME" --password-stdin >/dev/null
+          docker pull "$IMAGE_REF"
+          docker logout ghcr.io >/dev/null
+          docker pull caddy:2-alpine
+
+          docker rm -f "$NAME" >/dev/null 2>&1 || true
+          docker run -d \
+            --name "$NAME" \
+            --restart unless-stopped \
+            --network "$NET" \
+            -p 127.0.0.1:8090:8090 \
+            -p 127.0.0.1:9090:9090 \
+            --env-file "$BASE/secrets/guard-api.env" \
+            "$IMAGE_REF" >/dev/null
+
+          docker rm -f "$NAME-caddy" >/dev/null 2>&1 || true
+          docker run -d \
+            --name "$NAME-caddy" \
+            --restart unless-stopped \
+            --network "$NET" \
+            -p 80:80 -p 443:443 -p 443:443/udp \
+            -v "$BASE/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            -v "$BASE/caddy/data:/data" \
+            -v "$BASE/caddy/config:/config" \
+            caddy:2-alpine >/dev/null
+          docker exec "$NAME-caddy" caddy validate --config /etc/caddy/Caddyfile >/dev/null
+
+          for i in $(seq 1 20); do
+            if docker exec "$NAME" wget -qO- http://127.0.0.1:8090/health >/dev/null 2>&1; then
+              echo "guard-api is up ($IMAGE_REF)"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "guard-api did not become healthy; last log lines:" >&2
+          docker logs --tail 30 "$NAME" >&2
+          exit 1
+          REMOTE
+          } | ssh "$GUARD_API_SSH_USER@$GUARD_API_HOST" bash -s
+
+      - name: Smoke check
+        env:
+          GUARD_API_DOMAIN: ${{ vars.GUARD_API_DOMAIN }}
+        run: |
+          for i in $(seq 1 30); do
+            if info=$(curl -fsS --max-time 5 "https://$GUARD_API_DOMAIN/v1/info"); then
+              echo "$info" | jq '.data | {network, guardProgram, molphaProgram, gateway, templates: (.templates | length), sponsored}'
+              if [ "$(echo "$info" | jq -r '.data.network // empty')" = "" ]; then
+                echo "::error::guard-api is up but could not read the gateway's /v1/info (MOLPHA_GATEWAY_URL)"
+                exit 1
+              fi
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::https://$GUARD_API_DOMAIN/v1/info did not answer"
+          exit 1
