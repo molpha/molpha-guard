@@ -8,6 +8,7 @@ import (
 	"errors"
 	"log/slog"
 	"math/big"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -180,11 +181,12 @@ func (s *Service) Check(ctx context.Context, req Request, auth *CallerAuth, h ht
 	}
 	selected := min(int(p.Quorum)+int(nodes.Buffer), len(keys))
 	calls := uint64(selected * inputs)
-	if retry, ok := s.Budget.Take(calls); !ok {
+	give, retry, ok := s.Budget.Take(calls)
+	if !ok {
 		release()
 		return nil, unavailable("provider_budget", itoa(retry), "the data provider budget is spent for now, retry later")
 	}
-	refund := func() { s.Budget.Give(calls); release() }
+	refund := func() { give(); release() }
 
 	filled, err := Fill(p.Rendered.Canonical, s.Key)
 	if err != nil {
@@ -227,13 +229,17 @@ func (s *Service) Check(ctx context.Context, req Request, auth *CallerAuth, h ht
 	ans, err := s.Gateway.Execute(ctx, path, marshal(body), fwd)
 	s.Metrics.Upstream(time.Since(start))
 	if err != nil {
-		if ctx.Err() != nil {
-			// The round may have run: the budget stays charged.
-			release()
+		// A request that never left (no connection) cost nothing. Any other failure may come after the
+		// gateway dispatched the round and charged the subscription: the provider budget and the
+		// sponsored round both stay spent.
+		if neverSent(err) {
+			refund()
+		} else {
 			s.Metrics.CGCalls(calls)
+		}
+		if ctx.Err() != nil {
 			return nil, fail(statusCanceled, "canceled", "request canceled")
 		}
-		release()
 		s.Log.Warn("guard-api: gateway round failed", "error", err, "sourceId", sourceID, "pay", string(pay))
 		return nil, unavailable("gateway_unavailable", "2", "the gateway did not answer, retry shortly")
 	}
@@ -302,6 +308,13 @@ func (s *Service) Check(ctx context.Context, req Request, auth *CallerAuth, h ht
 		"verdict", Verdict(value).Name, "pay", string(pay))
 	return &Outcome{Paid: pay, Result: &Result{Prepared: p, RoundID: inner.Data.RoundID, Attestation: inner.Data.Attestation,
 		Value: value, CoalitionKey: ck, Paid: pay, Header: pass}}, nil
+}
+
+// neverSent reports whether a request failed before it reached the gateway: the connection was never
+// made, so nothing was dispatched or charged.
+func neverSent(err error) bool {
+	var op *net.OpError
+	return errors.As(err, &op) && op.Op == "dial"
 }
 
 // scrub removes Molpha's key from text a node or the gateway returned.

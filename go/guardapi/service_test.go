@@ -2,6 +2,7 @@ package guardapi
 
 import (
 	"bytes"
+	"context"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/ed25519"
@@ -137,6 +138,13 @@ func (g *gatewayMock) last() (*http.Request, []byte, map[string]any) {
 	return g.calls[len(g.calls)-1], raw, body
 }
 
+// fixedBudget is a per-second budget whose clock stands still, so a test never straddles a window.
+func fixedBudget(perSecond uint64) *Budget {
+	b := NewBudget(perSecond, 0, 0)
+	b.now = func() time.Time { return time.Unix(1000, 0) }
+	return b
+}
+
 type harness struct {
 	f       Fixture
 	chain   *fakeChain
@@ -168,7 +176,7 @@ func newHarness(t *testing.T, sponsored bool) *harness {
 	reader := NewReader(chain, time.Minute)
 	svc := &Service{
 		Preparer: NewPreparer(f.Program, reader, curatedSet(t)), Reader: reader, Gateway: NewGateway(gws.URL, nil),
-		MolphaProgram: molphaProgram, Key: testKey, Budget: NewBudget(1000, 0, 0), Metrics: NewMetrics(),
+		MolphaProgram: molphaProgram, Key: testKey, Budget: fixedBudget(1000), Metrics: NewMetrics(),
 		Log: slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 	}
 	h := &harness{f: f, chain: chain, gw: gw, svc: svc, logs: logs}
@@ -427,7 +435,7 @@ func TestQuoteIsPassedOn(t *testing.T) {
 		t.Fatalf("path %s", req.URL.Path)
 	}
 	// A quote reached no node: the provider budget is whole again.
-	if _, ok := h.svc.Budget.Take(1000); !ok {
+	if _, _, ok := h.svc.Budget.Take(1000); !ok {
 		t.Fatal("the quote kept provider calls")
 	}
 }
@@ -548,7 +556,7 @@ func TestProviderBudget(t *testing.T) {
 	if resp, _, out := h.post(t, "/v1/check", h.body(SOL, USDC, nil), nil); resp.StatusCode != 200 {
 		t.Fatalf("%d %s", resp.StatusCode, out)
 	}
-	if _, ok := h.svc.Budget.Take(1); ok {
+	if _, _, ok := h.svc.Budget.Take(1); ok {
 		t.Fatal("the check charged fewer than 4 calls")
 	}
 	resp, m, _ := h.post(t, "/v1/check", h.body(SOL, USDC, nil), nil)
@@ -664,5 +672,84 @@ func TestPerAddressLimit(t *testing.T) {
 	}
 	if codes != "200 429 429 " {
 		t.Fatalf("codes %s", codes)
+	}
+}
+
+func TestBudgetRefundStaysInItsWindow(t *testing.T) {
+	b := NewBudget(4, 0, 0)
+	now := time.Unix(1000, 0)
+	b.now = func() time.Time { return now }
+	refundA, _, ok := b.Take(4)
+	if !ok {
+		t.Fatal("first take refused")
+	}
+	now = now.Add(time.Second)
+	if _, _, ok := b.Take(4); !ok {
+		t.Fatal("take in the next second refused")
+	}
+	refundA() // late: second A is over, and B's calls must stay counted
+	if _, _, ok := b.Take(1); ok {
+		t.Fatal("a refund from an older window freed calls in the current one")
+	}
+	refundB, _, _ := b.Take(0)
+	refundB()
+	refundC, _, ok := NewBudget(4, 0, 0).Take(4)
+	if !ok {
+		t.Fatal("take refused")
+	}
+	refundC()
+	refundC() // once only
+}
+
+func TestRefundInTheSameWindow(t *testing.T) {
+	b := fixedBudget(4)
+	r1, _, _ := b.Take(4)
+	r1()
+	if _, _, ok := b.Take(4); !ok {
+		t.Fatal("refund did not free the calls")
+	}
+	r1() // a second refund of the same calls must not free the ones just taken
+	if _, _, ok := b.Take(1); ok {
+		t.Fatal("a refund freed calls twice")
+	}
+}
+
+func TestCancelAfterDispatchKeepsTheSponsoredRound(t *testing.T) {
+	h := newHarness(t, true)
+	arrived := make(chan struct{})
+	h.gw.answer = func(w http.ResponseWriter, r *http.Request, _ map[string]any) {
+		close(arrived)
+		<-r.Context().Done() // the API gave up: the round may still run and be charged
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() { <-arrived; cancel() }()
+	p := h.f.Policy
+	_, fe := h.svc.Check(ctx, Request{Policy: &p, InMint: SOL, OutMint: USDC, InAmount: 1_000_000_000, MinOut: 150_000_000}, nil, http.Header{})
+	if fe == nil || fe.Code != "canceled" {
+		t.Fatalf("%v", fe)
+	}
+	if h.sponsorLeft() != 1 {
+		t.Fatal("a cancel after dispatch gave the sponsored round back")
+	}
+	if _, _, ok := h.svc.Budget.Take(1000 - 4 + 1); ok {
+		t.Fatal("a cancel after dispatch gave the provider calls back")
+	}
+}
+
+func TestUnreachableGatewayReturnsTheSponsoredRound(t *testing.T) {
+	h := newHarness(t, true)
+	if resp, _, out := h.post(t, "/v1/check", h.body(SOL, USDC, nil), nil); resp.StatusCode != 200 { // caches info and nodes
+		t.Fatalf("%d %s", resp.StatusCode, out)
+	}
+	h.svc.Gateway.base = "http://127.0.0.1:1" // nothing listens: the round is never sent
+	resp, m, _ := h.post(t, "/v1/check", h.body(SOL, USDC, nil), nil)
+	if resp.StatusCode != 503 || errCode(m) != "gateway_unavailable" {
+		t.Fatalf("%d %v", resp.StatusCode, m)
+	}
+	if h.sponsorLeft() != 1 {
+		t.Fatal("a round that was never sent kept its sponsored round")
+	}
+	if _, _, ok := h.svc.Budget.Take(1000 - 4); !ok {
+		t.Fatal("a round that was never sent kept its provider calls")
 	}
 }

@@ -27,9 +27,11 @@ func NewBudget(perSecond, perMinute, perDay uint64) *Budget {
 	return &Budget{limits: [3]uint64{perSecond, perMinute, perDay}, now: time.Now}
 }
 
-// Take charges n calls to every span, or none. On refusal it returns the seconds until the span that
-// refused starts again.
-func (b *Budget) Take(n uint64) (retryAfter int64, ok bool) {
+// Take charges n calls to every span, or none. refund gives them back to the windows they were taken
+// in (a round that never reached the nodes): a window that has rolled over since is left alone, so a
+// late refund never frees calls another request took in a newer window. On refusal retryAfter is the
+// seconds until the span that refused starts again.
+func (b *Budget) Take(n uint64) (refund func(), retryAfter int64, ok bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	now := b.now().Unix()
@@ -40,25 +42,25 @@ func (b *Budget) Take(n uint64) (retryAfter int64, ok bool) {
 	}
 	for i, span := range budgetSpans {
 		if b.limits[i] != 0 && b.used[i]+n > b.limits[i] {
-			return (b.window[i]+1)*span - now, false
+			return nil, (b.window[i]+1)*span - now, false
 		}
 	}
 	for i := range b.used {
 		b.used[i] += n
 	}
-	return 0, true
-}
-
-// Give returns n calls taken at the same window (a round that never reached the nodes).
-func (b *Budget) Give(n uint64) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	now := b.now().Unix()
-	for i, span := range budgetSpans {
-		if now/span == b.window[i] {
-			b.used[i] -= min(n, b.used[i])
-		}
-	}
+	taken := b.window
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			b.mu.Lock()
+			defer b.mu.Unlock()
+			for i := range b.used {
+				if b.window[i] == taken[i] {
+					b.used[i] -= min(n, b.used[i])
+				}
+			}
+		})
+	}, 0, true
 }
 
 // keyedInputs counts the source's inputs that carry the key placeholder: each selected node fetches
