@@ -109,19 +109,20 @@ func (g *gatewayMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// pass answers a round as the gateway does, with the attestation's shape (field sizes as on chain) and
-// the sourceId the request named; the signature material is filler.
+// pass answers a round as the gateway does: the attestation's shape (field sizes as on chain), the
+// sourceId the request named, and every hex field without a 0x prefix, as the gateway writes them. The
+// signature material is filler.
 func (g *gatewayMock) pass(w http.ResponseWriter, body map[string]any, value byte, bitmap byte) {
 	var v, bm [32]byte
 	v[31], bm[31] = value, bitmap
 	sourceID, _ := body["sourceId"].(string)
 	writeJSON(w, 200, map[string]any{"status": "completed", "data": map[string]any{
-		"roundId": "0xround",
+		"roundId": strings.Repeat("ab", 32),
 		"attestation": map[string]any{
-			"payload": map[string]any{"value": "0x" + hex.EncodeToString(v[:]), "sourceId": sourceID, "registryVersion": g.version,
+			"payload": map[string]any{"value": hex.EncodeToString(v[:]), "sourceId": strings.TrimPrefix(sourceID, "0x"), "registryVersion": g.version,
 				"signaturesRequired": 3, "timestamp": 1765000000100},
-			"signature": map[string]any{"signature": "0x" + strings.Repeat("11", 32), "commitment": "0x" + strings.Repeat("22", 20),
-				"signersBitmap": "0x" + hex.EncodeToString(bm[:])},
+			"signature": map[string]any{"signature": strings.Repeat("11", 32), "commitment": strings.Repeat("22", 20),
+				"signersBitmap": hex.EncodeToString(bm[:])},
 		},
 	}})
 }
@@ -352,7 +353,7 @@ func TestSponsoredCheck(t *testing.T) {
 	}
 
 	data := m["data"].(map[string]any)
-	if v := data["verdict"].(map[string]any); v["name"] != "PASS" || data["paidBy"] != "sponsored" || data["roundId"] != "0xround" {
+	if v := data["verdict"].(map[string]any); v["name"] != "PASS" || data["paidBy"] != "sponsored" || data["roundId"] != strings.Repeat("ab", 32) {
 		t.Fatalf("data %v", data)
 	}
 	if data["sourceId"] != body["sourceId"] || data["check"].(map[string]any)["template"] == "" {
