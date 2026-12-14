@@ -68,10 +68,12 @@ stored anywhere; the host logs out of ghcr.io right after the pull, and the toke
 | `SPONSORED_POLICIES` | no | Policies Molpha pays for, comma-separated (demo policy: `4rCmHdrn1wcjSp3WdZLvWcrVgGbQHxxnfBsiLsKu72iV`) |
 | `SPONSOR_OWNER` | with sponsoring | Owner of the subscription the delegate signs for |
 | `SPONSOR_PER_DAY` | no | Sponsored rounds per policy per UTC day (default 500) |
+| `SPONSOR_ANY_PER_DAY` | no | Also sponsor every other Guard policy, this many rounds each per UTC day (default 0: only the listed ones). Lets a new owner's agent try Guard without paying |
+| `SPONSOR_ANY_TOTAL` | no | All those other policies' rounds together per UTC day (default 300), so creating policies cannot drain the subscription |
 | `RATE_PER_ADDRESS` | no | Requests per second per client address (default 2) |
 
 Sponsoring only works where the sponsor subscription lives. Molpha's demo subscription and its delegate
-are on program `MoLFzbM…` (the main gateway), so set `SPONSORED_POLICIES` on `guard-api-main` only. On
+are on program `MoLFzbM…` (the main gateway), so set `SPONSORED_POLICIES` and `SPONSOR_ANY_PER_DAY` on `guard-api-main` only. On
 dev the API serves x402, RequestAuth and session payments, and returns the gateway's 402 quote otherwise.
 
 Setting secrets without them appearing in shell history or logs (each command prompts, or reads a file):

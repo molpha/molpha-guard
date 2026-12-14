@@ -40,6 +40,7 @@ jobs:
           MOLPHA_PROGRAM_ID: ${{ vars.MOLPHA_PROGRAM_ID }}
           GUARD_PROGRAM_ID: ${{ vars.GUARD_PROGRAM_ID }}
           SPONSORED_POLICIES: ${{ vars.SPONSORED_POLICIES }}
+          SPONSOR_ANY_PER_DAY: ${{ vars.SPONSOR_ANY_PER_DAY }}
           SPONSOR_OWNER: ${{ vars.SPONSOR_OWNER }}
           HAS_SSH_KEY: ${{ secrets.GUARD_API_SSH_PRIVATE_KEY != '' }}
           HAS_RPC: ${{ secrets.SOLANA_RPC_URL != '' }}
@@ -57,7 +58,7 @@ jobs:
             flag="HAS_${s%%:*}"
             [ "${!flag}" = "true" ] || missing="$missing ${s#*:}"
           done
-          if [ -n "$SPONSORED_POLICIES" ]; then
+          if [ -n "$SPONSORED_POLICIES" ] || [ "${SPONSOR_ANY_PER_DAY:-0}" != "0" ]; then
             [ -n "$SPONSOR_OWNER" ] || missing="$missing SPONSOR_OWNER"
             [ "$HAS_DELEGATE" = "true" ] || missing="$missing SPONSOR_DELEGATE_KEY"
           fi
@@ -109,9 +110,11 @@ jobs:
           SPONSOR_OWNER: ${{ vars.SPONSOR_OWNER }}
           SPONSORED_POLICIES: ${{ vars.SPONSORED_POLICIES }}
           SPONSOR_PER_DAY: ${{ vars.SPONSOR_PER_DAY }}
+          SPONSOR_ANY_PER_DAY: ${{ vars.SPONSOR_ANY_PER_DAY }}
+          SPONSOR_ANY_TOTAL: ${{ vars.SPONSOR_ANY_TOTAL }}
           RATE_PER_ADDRESS: ${{ vars.RATE_PER_ADDRESS }}
         run: |
-          service_vars="SOLANA_RPC_URL CG_KEY SPONSOR_DELEGATE_KEY MOLPHA_GATEWAY_URL MOLPHA_PROGRAM_ID GUARD_PROGRAM_ID GUARD_TEMPLATES CG_PER_SECOND CG_PER_MINUTE CG_PER_DAY SPONSOR_OWNER SPONSORED_POLICIES SPONSOR_PER_DAY RATE_PER_ADDRESS"
+          service_vars="SOLANA_RPC_URL CG_KEY SPONSOR_DELEGATE_KEY MOLPHA_GATEWAY_URL MOLPHA_PROGRAM_ID GUARD_PROGRAM_ID GUARD_TEMPLATES CG_PER_SECOND CG_PER_MINUTE CG_PER_DAY SPONSOR_OWNER SPONSORED_POLICIES SPONSOR_PER_DAY SPONSOR_ANY_PER_DAY SPONSOR_ANY_TOTAL RATE_PER_ADDRESS"
           for v in $service_vars; do
             case "${!v}" in *$'\n'*|*$'\r'*) echo "::error::$v holds a line break"; exit 1 ;; esac
           done
