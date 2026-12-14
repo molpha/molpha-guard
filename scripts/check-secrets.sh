@@ -15,6 +15,7 @@ bad=0
 for f in $files; do
   [ -f "$f" ] || continue
   case "$f" in
+    .env.example) ;; # the variables' template (no values); its content is still scanned below
     *.env|.env*|*id.json|*deploy_key*|*keypair*.json)
       echo "secret-check: refusing to commit $f (key or env file)"; bad=1; continue ;;
   esac
