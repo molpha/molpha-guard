@@ -60,6 +60,17 @@ export function loadKeypair(envName: string): Keypair {
   return web3.Keypair.fromSecretKey(Uint8Array.from(bytes));
 }
 
+// The Guard admin's keypair: ADMIN_KEYPAIR, else DEPLOYER_KEYPAIR (init makes the deployer admin).
+export function loadAdminKeypair(): Keypair {
+  if (!process.env.ADMIN_KEYPAIR && !process.env.DEPLOYER_KEYPAIR) die("set ADMIN_KEYPAIR (or DEPLOYER_KEYPAIR) to the Guard admin's keypair file");
+  return loadKeypair(process.env.ADMIN_KEYPAIR ? "ADMIN_KEYPAIR" : "DEPLOYER_KEYPAIR");
+}
+// The curator's keypair: CURATOR_KEYPAIR, else the admin's (init makes the admin curator).
+export function loadCuratorKeypair(): Keypair {
+  if (process.env.CURATOR_KEYPAIR) return loadKeypair("CURATOR_KEYPAIR");
+  return loadAdminKeypair();
+}
+
 export function pubkey(s: string, what: string): PublicKey {
   try {
     return new web3.PublicKey(s);
@@ -122,8 +133,33 @@ export const templatePda = (g: Guard, family: number, version: number, variant: 
   pda(g, [seed("template"), u16le(family), u32le(version), Buffer.from([variant])]);
 export const policyPda = (g: Guard, owner: PublicKey, id: bigint) => pda(g, [seed("policy"), owner.toBuffer(), u64le(id)]);
 export const vaultPda = (g: Guard, policy: PublicKey) => pda(g, [seed("vault"), policy.toBuffer()]);
+export const hintPda = (g: Guard, family: number, subject: PublicKey) => pda(g, [seed("hint"), u16le(family), subject.toBuffer()]);
+export const aliasPda = (g: Guard, mint: PublicKey) => pda(g, [seed("alias"), mint.toBuffer()]);
 
 export const keccakHex = (b: Uint8Array) => Buffer.from(keccak_256(b)).toString("hex");
+
+// Simulates instructions as the signer would send them: a dry run shows whether the program takes
+// them, at no cost. Dies with the program's last log lines when it refuses.
+export async function simulate(g: Guard, ixs: TransactionInstruction[]) {
+  const { blockhash } = await g.connection.getLatestBlockhash();
+  const msg = new web3.TransactionMessage({ payerKey: g.signer.publicKey, recentBlockhash: blockhash, instructions: ixs }).compileToV0Message();
+  const tx = new web3.VersionedTransaction(msg);
+  tx.sign([g.signer]);
+  const r = await g.connection.simulateTransaction(tx, { sigVerify: true });
+  if (r.value.err) {
+    const logs = (r.value.logs ?? []).filter((l) => /Error|failed|log:/.test(l)).slice(-4);
+    die(`simulation refused: ${JSON.stringify(r.value.err)}\n  ${logs.join("\n  ")}`);
+  }
+  ok(`simulated: the program accepts it (${r.value.unitsConsumed ?? "?"} CU)`);
+}
+
+// Mint decimals from a mint account (SPL Token and Token-2022 both keep them at byte 44).
+export const TOKEN_PROGRAMS = ["TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"];
+export async function mintDecimals(connection: InstanceType<typeof web3.Connection>, mint: PublicKey): Promise<number | null> {
+  const info = await connection.getAccountInfo(mint);
+  if (!info || !TOKEN_PROGRAMS.includes(info.owner.toBase58()) || info.data.length < 82 || info.data[45] !== 1) return null;
+  return info.data[44];
+}
 
 // Sends instructions in one transaction with a priority fee, signed by the signer alone.
 export async function send(g: Guard, ixs: TransactionInstruction[]): Promise<string> {
