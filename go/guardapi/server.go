@@ -162,6 +162,11 @@ func (s *Server) serveInfo(w http.ResponseWriter, r *http.Request) {
 		PerDay    int    `json:"perDay"`
 		Remaining int    `json:"remaining"`
 	}
+	type anyPolicy struct {
+		PerPolicy      int `json:"perPolicy"`
+		Total          int `json:"total"`
+		TotalRemaining int `json:"totalRemaining"`
+	}
 	out := struct {
 		Network       string      `json:"network,omitempty"`
 		GatewayPDA    string      `json:"gatewayPda,omitempty"`
@@ -170,6 +175,10 @@ func (s *Server) serveInfo(w http.ResponseWriter, r *http.Request) {
 		Gateway       string      `json:"gateway"`
 		Templates     []tpl       `json:"templates"`
 		Sponsored     []sponsored `json:"sponsored"`
+		// SponsoredAny: every other Guard policy's daily cap, and what is left of their shared cap.
+		SponsoredAny *anyPolicy `json:"sponsoredAny,omitempty"`
+		// Policy: the sponsorship of the policy named by ?policy=, when given.
+		Policy *sponsored `json:"policy,omitempty"`
 	}{GuardProgram: svc.Preparer.Program().String(), MolphaProgram: svc.MolphaProgram.String(), Gateway: svc.Gateway.URL(),
 		Templates: []tpl{}, Sponsored: []sponsored{}}
 	if info, err := svc.Gateway.Info(r.Context()); err == nil {
@@ -185,6 +194,15 @@ func (s *Server) serveInfo(w http.ResponseWriter, r *http.Request) {
 			out.Sponsored = append(out.Sponsored, sponsored{Policy: p.String(), PerDay: svc.Sponsor.PerDay(), Remaining: svc.Sponsor.Remaining(p)})
 		}
 		slices.SortFunc(out.Sponsored, func(a, b sponsored) int { return strings.Compare(a.Policy, b.Policy) })
+		if n := svc.Sponsor.AnyPerDay(); n > 0 {
+			out.SponsoredAny = &anyPolicy{PerPolicy: n, Total: svc.Sponsor.AnyTotal(), TotalRemaining: svc.Sponsor.AnyRemaining()}
+		}
+		// Not read from the chain here: a policy that does not exist is refused when it is checked.
+		if q := r.URL.Query().Get("policy"); q != "" {
+			if p, err := guardcheck.ParsePubkey(q); err == nil && svc.Sponsor.Covers(p) {
+				out.Policy = &sponsored{Policy: p.String(), PerDay: svc.Sponsor.PerDayOf(p), Remaining: svc.Sponsor.Remaining(p)}
+			}
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "data": out})
 }

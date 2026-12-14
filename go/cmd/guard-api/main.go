@@ -14,6 +14,8 @@
 //	SPONSOR_OWNER         Molpha's demo subscription owner
 //	SPONSOR_DELEGATE_KEY  the delegate keypair (JSON array or base58; secret)
 //	SPONSORED_POLICIES    comma-separated sponsored policy addresses
+//	SPONSOR_ANY_PER_DAY   sponsor every other Guard policy too, this many rounds each per UTC day (default 0: no)
+//	SPONSOR_ANY_TOTAL     all those policies' rounds together per UTC day (default 300)
 //	SPONSOR_PER_DAY       per-policy daily cap (default 500)
 //	RATE_PER_ADDRESS      requests per second per client address (default 2; 0 = none)
 //	TRUSTED_PROXIES       comma-separated CIDRs whose X-Forwarded-For names the client
@@ -132,7 +134,15 @@ func run(log *slog.Logger) error {
 	}
 
 	var sponsor *guardapi.Sponsor
-	if policies := list("SPONSORED_POLICIES"); len(policies) > 0 {
+	anyPerDay, err := number("SPONSOR_ANY_PER_DAY", 0)
+	if err != nil {
+		return err
+	}
+	anyTotal, err := number("SPONSOR_ANY_TOTAL", 0)
+	if err != nil {
+		return err
+	}
+	if policies := list("SPONSORED_POLICIES"); len(policies) > 0 || anyPerDay > 0 {
 		owner, err := pubkey("SPONSOR_OWNER")
 		if err != nil {
 			return err
@@ -153,10 +163,10 @@ func run(log *slog.Logger) error {
 		if err != nil {
 			return err
 		}
-		if sponsor, err = guardapi.NewSponsor(guardapi.SponsorOptions{SubscriptionOwner: owner, DelegateKey: dk, Policies: ps, PerDay: int(capDay)}); err != nil {
+		if sponsor, err = guardapi.NewSponsor(guardapi.SponsorOptions{SubscriptionOwner: owner, DelegateKey: dk, Policies: ps, PerDay: int(capDay), AnyPerDay: int(anyPerDay), AnyTotal: int(anyTotal)}); err != nil {
 			return fmt.Errorf("sponsor: %w", err)
 		}
-		log.Info("guard-api: sponsoring", "policies", len(ps), "delegate", sponsor.Delegate().String(), "perDay", sponsor.PerDay())
+		log.Info("guard-api: sponsoring", "policies", len(ps), "delegate", sponsor.Delegate().String(), "perDay", sponsor.PerDay(), "anyPerDay", sponsor.AnyPerDay(), "anyTotal", sponsor.AnyTotal())
 	}
 
 	var trusted []netip.Prefix

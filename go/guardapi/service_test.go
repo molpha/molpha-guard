@@ -800,3 +800,42 @@ func TestClientFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A policy nobody listed is sponsored from the shared cap, and /v1/info reports both caps.
+func TestUnlistedPolicySponsoredFromTheSharedCap(t *testing.T) {
+	h := newHarness(t, false)
+	_, key, _ := ed25519.GenerateKey(nil)
+	sp, err := NewSponsor(SponsorOptions{SubscriptionOwner: guardcheck.Pubkey{9}, DelegateKey: key, AnyPerDay: 1, AnyTotal: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.svc.Sponsor, h.sponsor = sp, key
+	resp, m, out := h.post(t, "/v1/check", h.body(SOL, USDC, nil), nil)
+	if resp.StatusCode != 200 || m["data"].(map[string]any)["paidBy"] != "sponsored" {
+		t.Fatalf("%d %s", resp.StatusCode, out)
+	}
+	if resp, m, _ := h.post(t, "/v1/check", h.body(SOL, USDC, nil), nil); resp.StatusCode != 429 || errCode(m) != "sponsor_cap_reached" {
+		t.Fatalf("over the policy's cap: %d %v", resp.StatusCode, m)
+	}
+	r, err := http.Get(h.srv.URL + "/v1/info?policy=" + h.f.Policy.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Body.Close()
+	var info struct {
+		Data struct {
+			SponsoredAny struct{ PerPolicy, Total, TotalRemaining int }
+			Policy       struct {
+				Policy            string
+				PerDay, Remaining int
+			}
+		}
+	}
+	if err := json.NewDecoder(r.Body).Decode(&info); err != nil {
+		t.Fatal(err)
+	}
+	if a, p := info.Data.SponsoredAny, info.Data.Policy; a.PerPolicy != 1 || a.Total != 10 || a.TotalRemaining != 9 ||
+		p.Policy != h.f.Policy.String() || p.PerDay != 1 || p.Remaining != 0 {
+		t.Fatalf("%+v", info.Data)
+	}
+}
