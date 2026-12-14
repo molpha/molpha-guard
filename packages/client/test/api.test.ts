@@ -202,3 +202,21 @@ test("RequestAuth: a signature that is not 64 bytes posts nothing", async () => 
   await assert.rejects(check(req, opts({ payment })), RangeError);
   assert.equal(checks().length, 0);
 });
+
+test("RequestAuth: an info answer without the gateway's PDA is not cached", async () => {
+  // Its own API URL, so the info cached by earlier tests is not used.
+  const apiUrl = `${url}/no-pda-yet`;
+  let gatewayPda: string | undefined;
+  handle = (s, _n, res) => {
+    if (s.path.endsWith("/v1/info")) return send(res, 200, { status: "ok", data: { gatewayPda, molphaProgram: GUARD, guardProgram: GUARD, gateway: "x", templates: [], sponsored: [] } });
+    if (s.path.endsWith("/v1/render")) return send(res, 200, { status: "ok", data: { sourceId: SOURCE_ID, request: { signaturesRequired: 3 } } });
+    ok(res, result(1, { paidBy: "requestAuth" }));
+  };
+  const payment = { kind: "requestAuth" as const, consumerAuthority: POLICY, subscriptionOwner: GUARD, sign: () => new Uint8Array(64) };
+  await assert.rejects(check(req, opts({ apiUrl, payment })), (e: GuardApiError) => e.code === "gateway_unavailable");
+  gatewayPda = "11111111111111111111111111111112"; // the API reached its gateway
+  const r = await check(req, opts({ apiUrl, payment }));
+  assert.equal(r.paidBy, "requestAuth");
+  await check(req, opts({ apiUrl, payment }));
+  assert.equal(seen.filter((s) => s.path.endsWith("/v1/info")).length, 2, "asked again after the incomplete answer, then cached");
+});

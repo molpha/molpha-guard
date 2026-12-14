@@ -251,14 +251,19 @@ async function withRetries(o: ClientOptions, attempt: () => Promise<Answer>): Pr
 
 const infoCache = new Map<string, Promise<ApiInfo>>();
 
-/** GET /v1/info, cached per API URL for the process. */
+/**
+ * GET /v1/info, cached per API URL for the process. An answer without the gateway's PDA (the API could
+ * not read its gateway yet) is returned but not kept, so a later call asks again.
+ */
 export function info(o: ClientOptions): Promise<ApiInfo> {
   const key = base(o);
   let p = infoCache.get(key);
   if (!p) {
     p = call(o, "GET", "/v1/info").then((a) => {
       if (a.status !== 200) throw refusal(a);
-      return data<ApiInfo>(a);
+      const i = data<ApiInfo>(a);
+      if (!i.gatewayPda) infoCache.delete(key);
+      return i;
     });
     p.catch(() => infoCache.delete(key));
     infoCache.set(key, p);
