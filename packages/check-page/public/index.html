@@ -1,0 +1,466 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Molpha Guard: check a swap</title>
+<meta name="description" content="Ask Molpha's oracle nodes whether a SOL to USDC swap is safe. They read CoinGecko and sign a verdict that a Solana program enforces.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%230f1713'/><path d='M9 16.5l4.5 4.5L23 11.5' stroke='%23f08a3c' stroke-width='3.2' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ground: #0f1713;
+    --panel: #16211b;
+    --paper: #1b2821;
+    --line: #2b3b32;
+    --ink: #e7efe9;
+    --muted: #93a59a;
+    --action: #f08a3c;
+    --pass: #74d39c;
+    --block: #ff7b62;
+    --display: "Bricolage Grotesque", system-ui, sans-serif;
+    --body: "Instrument Sans", system-ui, sans-serif;
+    --hash: "JetBrains Mono", ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--ground); color: var(--ink); font: 16px/1.55 var(--body); -webkit-font-smoothing: antialiased; }
+  body { margin: 0; }
+  a { color: inherit; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); }
+  a:hover { text-decoration-color: currentColor; }
+  :focus-visible { outline: 2px solid var(--action); outline-offset: 3px; border-radius: 4px; }
+  .num { font-variant-numeric: tabular-nums; }
+  .hash { font-family: var(--hash); font-size: 0.82rem; word-break: break-all; }
+
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 28px; }
+  header.top { display: flex; justify-content: space-between; align-items: center; padding: 22px 0; border-bottom: 1px solid var(--line); }
+  .brand { font-family: var(--display); font-weight: 700; font-size: 1.15rem; letter-spacing: -0.01em; text-decoration: none; }
+  .brand span { color: var(--muted); font-weight: 500; }
+  nav.links { display: flex; gap: 22px; font-size: 0.95rem; color: var(--muted); }
+
+  .intro { padding: 56px 0 36px; max-width: 760px; }
+  h1 { font-family: var(--display); font-weight: 700; font-size: clamp(2.1rem, 4.6vw, 3.4rem); line-height: 1.04; letter-spacing: -0.025em; margin: 0 0 18px; }
+  .intro p { color: var(--muted); font-size: 1.1rem; margin: 0; max-width: 64ch; }
+
+  .stage { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 28px; align-items: start; padding-bottom: 64px; }
+
+  /* The trade being composed */
+  .compose { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 26px; position: sticky; top: 20px; }
+  .compose h2, .ticket h2, .after h2 { font-family: var(--display); font-weight: 500; font-size: 1.25rem; letter-spacing: -0.01em; margin: 0 0 6px; }
+  .compose > p { color: var(--muted); margin: 0 0 18px; font-size: 0.95rem; }
+  .tries { display: grid; gap: 8px; margin-bottom: 22px; }
+  .try { text-align: left; background: transparent; color: var(--ink); border: 1px solid var(--line); border-radius: 12px; padding: 11px 14px; font: inherit; cursor: pointer; display: grid; gap: 1px; }
+  .try b { font-weight: 600; }
+  .try small { color: var(--muted); font-size: 0.86rem; }
+  .try:hover { border-color: color-mix(in srgb, var(--action) 50%, var(--line)); }
+  .try[aria-pressed="true"] { border-color: var(--action); background: color-mix(in srgb, var(--action) 9%, transparent); }
+  .field { display: grid; gap: 6px; margin-bottom: 14px; }
+  .field label { font-size: 0.9rem; color: var(--muted); }
+  .input { display: flex; align-items: center; background: var(--ground); border: 1px solid var(--line); border-radius: 10px; padding: 0 14px; }
+  .input:focus-within { border-color: var(--action); }
+  .input input { flex: 1; min-width: 0; width: 100%; background: none; border: 0; color: var(--ink); font: 500 1.15rem var(--body); font-variant-numeric: tabular-nums; padding: 12px 0; outline: none; }
+  .input span { color: var(--muted); font-weight: 500; }
+  .hint { font-size: 0.86rem; color: var(--muted); min-height: 1.3em; }
+  .go { width: 100%; margin-top: 10px; border: 0; border-radius: 12px; padding: 15px 18px; background: var(--action); color: #1d1208; font: 600 1.05rem var(--body); cursor: pointer; }
+  .go:disabled { opacity: 0.55; cursor: progress; }
+  .budget { margin: 14px 0 0; font-size: 0.86rem; color: var(--muted); }
+
+  /* The ticket the nodes stamp */
+  .ticket { background: var(--paper); border: 1px solid var(--line); border-radius: 18px; overflow: hidden; position: relative; }
+  .ticket section { padding: 24px 28px; }
+  .ticket section + section { border-top: 1px dashed var(--line); }
+  .trade-line { font-family: var(--display); font-weight: 700; font-size: clamp(1.6rem, 3vw, 2.2rem); letter-spacing: -0.02em; line-height: 1.15; margin: 4px 0 6px; }
+  .trade-line .arrow { color: var(--muted); font-weight: 500; margin: 0 0.25em; }
+  .sub { color: var(--muted); font-size: 0.93rem; margin: 0; }
+  table.market { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 0.97rem; }
+  table.market th { text-align: right; font-weight: 500; color: var(--muted); font-size: 0.86rem; padding: 0 0 8px; }
+  table.market th:first-child, table.market td:first-child { text-align: left; }
+  table.market td { text-align: right; padding: 7px 0; border-top: 1px solid var(--line); }
+  .credit { margin: 12px 0 0; font-size: 0.84rem; color: var(--muted); }
+  ul.rules { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 2px; }
+  ul.rules li { display: grid; grid-template-columns: 26px 7.5em 1fr; gap: 8px; align-items: baseline; padding: 7px 0; border-top: 1px solid var(--line); }
+  ul.rules li:first-child { border-top: 0; }
+  .mark { font-weight: 700; text-align: center; }
+  .mark.ok { color: var(--pass); }
+  .mark.no { color: var(--block); }
+  .mark.wait { color: var(--muted); }
+  ul.rules .name { font-weight: 600; }
+  ul.rules .why { color: var(--muted); font-size: 0.93rem; }
+  ul.rules li.signed { background: color-mix(in srgb, var(--block) 10%, transparent); border-radius: 8px; padding-left: 0; }
+
+  .verdict { min-height: 150px; }
+  .verdict .empty { color: var(--muted); margin: 0; max-width: 52ch; }
+  .stamp { display: inline-block; font-family: var(--display); font-weight: 700; font-size: clamp(2.2rem, 5vw, 3.3rem); letter-spacing: 0.01em; line-height: 1; padding: 10px 18px 12px; border: 3px solid currentColor; border-radius: 10px; transform: rotate(-3deg); margin: 6px 0 16px; }
+  .stamp.pass { color: var(--pass); }
+  .stamp.block { color: var(--block); }
+  .stamp.lands { animation: land 420ms cubic-bezier(.2,.9,.25,1.2) both; }
+  @keyframes land { from { transform: rotate(-9deg) scale(1.6); opacity: 0; } to { transform: rotate(-3deg) scale(1); opacity: 1; } }
+  .verdict .says { margin: 0 0 16px; max-width: 60ch; }
+  .seals { display: flex; align-items: center; gap: 7px; margin: 0 0 4px; }
+  .seal { flex: none; width: 16px; height: 16px; border-radius: 50%; background: var(--pass); }
+  .seals .of { color: var(--muted); margin-left: 6px; font-size: 0.93rem; }
+  dl.facts { display: grid; grid-template-columns: 9em 1fr; gap: 6px 14px; margin: 16px 0 0; font-size: 0.93rem; }
+  dl.facts dt { color: var(--muted); }
+  dl.facts dd { margin: 0; }
+  .receipt { display: inline-block; margin-top: 16px; font-weight: 600; color: var(--action); }
+  .error { color: var(--block); margin: 0; }
+  .waiting { color: var(--muted); margin: 0; display: flex; gap: 10px; align-items: center; }
+  .dots { display: inline-flex; gap: 5px; }
+  .dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); animation: pulse 1s infinite ease-in-out; }
+  .dots i:nth-child(2) { animation-delay: .15s; } .dots i:nth-child(3) { animation-delay: .3s; }
+  @keyframes pulse { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }
+
+  .after { border-top: 1px solid var(--line); padding: 44px 0 64px; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 28px; }
+  .after p { color: var(--muted); margin: 0 0 12px; max-width: 60ch; }
+  ol.tx { margin: 0; padding: 0; list-style: none; display: grid; gap: 12px; counter-reset: step; }
+  ol.tx li { display: grid; grid-template-columns: 1.6em 1fr; gap: 10px; counter-increment: step; }
+  ol.tx li::before { content: counter(step); color: var(--action); font-family: var(--display); font-weight: 700; }
+  ol.tx b { display: block; }
+  ol.tx span { color: var(--muted); font-size: 0.95rem; }
+  code.cmd { font-family: var(--hash); font-size: 0.9rem; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 2px 8px; color: var(--ink); }
+  footer { border-top: 1px solid var(--line); padding: 22px 0 40px; color: var(--muted); font-size: 0.88rem; display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+
+  @media (max-width: 860px) {
+    .stage, .after { grid-template-columns: 1fr; }
+    .compose { position: static; }
+    .intro { padding-top: 36px; }
+    nav.links { gap: 14px; }
+    ul.rules li { grid-template-columns: 22px 1fr; }
+    ul.rules .why { grid-column: 2; }
+    .ticket section { padding: 20px; }
+    dl.facts { grid-template-columns: 6.5em 1fr; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .stamp.lands, .dots i { animation: none; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="./">Molpha Guard <span>on Solana devnet</span></a>
+    <nav class="links">
+      <a href="https://github.com/molpha/molpha-guard#readme">How it works</a>
+      <a href="https://github.com/molpha/molpha-guard">GitHub</a>
+    </nav>
+  </header>
+
+  <div class="intro">
+    <h1>Would the oracle nodes let your agent make this swap?</h1>
+    <p>An AI agent that trades for a vault needs a signed verdict for every swap. Molpha's oracle nodes read CoinGecko, check the trade against the vault owner's rules, and sign PASS or BLOCK. A Solana program refuses the swap without a fresh PASS for that exact trade. Try one.</p>
+  </div>
+
+  <main class="stage">
+    <form class="compose" id="compose" autocomplete="off">
+      <h2>Set up a trade</h2>
+      <p>SOL to USDC, priced by Jupiter. Start from one of these, or type your own numbers.</p>
+      <div class="tries" role="group" aria-label="Example trades">
+        <button type="button" class="try" data-try="fair" aria-pressed="false"><b>A fair trade</b><small>1 SOL, minimum 0.5% under Jupiter's quote</small></button>
+        <button type="button" class="try" data-try="worse" aria-pressed="false"><b>A worse price</b><small>1 SOL, minimum 5% under the quote</small></button>
+        <button type="button" class="try" data-try="big" aria-pressed="false"><b>A trade too big</b><small>Over the policy's $1,000 limit</small></button>
+      </div>
+      <div class="field">
+        <label for="amount">Sell</label>
+        <div class="input"><input id="amount" inputmode="decimal" value="1" aria-describedby="amount-hint"><span>SOL</span></div>
+        <div class="hint" id="amount-hint"></div>
+      </div>
+      <div class="field">
+        <label for="min">Minimum the vault gets back</label>
+        <div class="input"><input id="min" inputmode="decimal" aria-describedby="min-hint"><span>USDC</span></div>
+        <div class="hint" id="min-hint"></div>
+      </div>
+      <button class="go" id="go" type="submit">Ask the oracle nodes</button>
+      <p class="budget" id="budget">Each check is a live round on devnet, paid by the Guard API's sponsorship.</p>
+    </form>
+
+    <article class="ticket" aria-live="polite">
+      <section>
+        <h2>The trade</h2>
+        <div class="trade-line num" id="trade-line">1 SOL <span class="arrow">for at least</span> … USDC</div>
+        <p class="sub" id="route">Getting a quote from Jupiter…</p>
+      </section>
+      <section>
+        <h2>CoinGecko right now</h2>
+        <p class="sub">This page's read of the endpoint the nodes call, <code>/simple/token_price</code>, refreshed every 20 s. Each node fetches it again for the round.</p>
+        <table class="market num">
+          <thead><tr><th>Token</th><th>Price</th><th>24h volume</th><th>Updated before the read</th></tr></thead>
+          <tbody id="market"><tr><td colspan="4">Reading CoinGecko…</td></tr></tbody>
+        </table>
+        <p class="credit" id="cg-note" hidden></p>
+        <p class="credit">Price data by <a href="https://www.coingecko.com/en/api?utm_source=molpha-guard&amp;utm_medium=referral">CoinGecko</a></p>
+      </section>
+      <section>
+        <h2>The vault owner's rules</h2>
+        <p class="sub" id="rules-sub">Set on chain in the policy. The marks are this page's guess from its own read; the nodes read CoinGecko's paid API, which can be fresher.</p>
+        <ul class="rules num" id="rules"></ul>
+      </section>
+      <section class="verdict" id="verdict">
+        <h2>The nodes' verdict</h2>
+        <p class="empty">Nothing signed yet. Press "Ask the oracle nodes" to run a live round: each node fetches CoinGecko, computes the verdict, and the nodes sign it together.</p>
+      </section>
+    </article>
+  </main>
+
+  <section class="after">
+    <div>
+      <h2>What the agent does with a PASS</h2>
+      <p>It sends one Solana transaction with three instructions. If any of them fails, the whole transaction fails, so the agent can neither skip the check nor keep the SOL.</p>
+      <p>To watch the full swap over a real Jupiter route on a local mainnet fork, with five tricks the program refuses, clone the repo and run <code class="cmd">pnpm demo</code>. No keys needed.</p>
+    </div>
+    <ol class="tx">
+      <li><div><b>guarded_open</b><span>verifies the nodes' signature, checks the verdict is PASS, fresh, unused, and for this exact amount, tokens and minimum, then lends the vault's SOL to the agent.</span></div></li>
+      <li><div><b>Jupiter route</b><span>swaps the SOL for USDC.</span></div></li>
+      <li><div><b>guarded_close</b><span>sweeps the USDC back to the vault, and refuses if it is below the checked minimum.</span></div></li>
+    </ol>
+  </section>
+
+  <footer>
+    <span>Molpha Guard, MIT licensed. Checks run on Solana devnet with Molpha's oracle network.</span>
+    <span>Price data by <a href="https://www.coingecko.com/en/api?utm_source=molpha-guard&amp;utm_medium=referral">CoinGecko</a></span>
+  </footer>
+</div>
+
+<script>
+const SOL = "So11111111111111111111111111111111111111112";
+const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+const JUP = "https://lite-api.jup.ag/swap/v1/quote";
+const VERDICTS = {
+  1: ["PASS", "pass"],
+  2: ["BLOCK_PRICE", "price"],
+  3: ["BLOCK_LIQUIDITY", "liquid"],
+  4: ["BLOCK_SIZE", "size"],
+  5: ["BLOCK_STALE", "fresh"],
+  6: ["BLOCK_DIVERGENCE", "price"],
+};
+const $ = (id) => document.getElementById(id);
+const usd = (n, d = 2) => "$" + n.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+const big = (n) => n >= 1e9 ? `$${(n / 1e9).toFixed(1)}B` : n >= 1e6 ? `$${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `$${(n / 1e3).toFixed(1)}K` : usd(n, 0);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+let info, market, quote, busy = false, lastCg = 0;
+
+// Decimal text to base units, and back. Exact: no floating point for amounts.
+function units(text, decimals) {
+  const t = String(text).trim();
+  if (!/^\d+(\.\d+)?$/.test(t)) return undefined;
+  const [w, f = ""] = t.split(".");
+  if (f.length > decimals) return undefined;
+  const v = BigInt(w + f.padEnd(decimals, "0"));
+  return v > 0n ? v : undefined;
+}
+function text(v, decimals) {
+  const s = v.toString().padStart(decimals + 1, "0");
+  const f = s.slice(-decimals).replace(/0+$/, "");
+  return s.slice(0, -decimals) + (f ? "." + f : "");
+}
+
+async function getInfo() {
+  const r = await fetch("api/info");
+  if (!r.ok) throw new Error("info");
+  info = await r.json();
+  showBudget(info.sponsored?.remaining);
+}
+
+function showBudget(remaining) {
+  const s = info?.sponsored;
+  if (!s || remaining === undefined) return;
+  const forPage = Math.max(0, remaining - s.reserved);
+  $("budget").textContent = forPage > 0
+    ? `Each check is a live round on devnet, paid by the Guard API's sponsorship: ${forPage} left for this page today.`
+    : `This page has used its share of today's sponsored checks. It resets at 00:00 UTC; pnpm demo still works.`;
+}
+
+// CoinGecko's numbers come through api/market: one read serves every visitor for 20 s.
+async function getMarket(maxAgeMs = 20_000) {
+  if (market && Date.now() - lastCg < maxAgeMs) return market;
+  let r;
+  try {
+    r = await fetch("api/market");
+  } catch {
+    throw new Error("CoinGecko's numbers could not be loaded");
+  }
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || "CoinGecko's numbers could not be loaded");
+  market = { sol: d.sol, usdc: d.usdc };
+  lastCg = d.readAt;
+  return market;
+}
+
+function marketError(e) {
+  if (market) {
+    $("cg-note").hidden = false;
+    $("cg-note").textContent = `${e.message}. Showing the read from ${Math.round((Date.now() - lastCg) / 1000)} s ago.`;
+    return;
+  }
+  $("market").innerHTML = `<tr><td colspan="4">${esc(e.message)}. The nodes' check does not depend on this read.</td></tr>`;
+}
+
+async function getQuote(lamports) {
+  const r = await fetch(`${JUP}?inputMint=${SOL}&outputMint=${USDC}&amount=${lamports}&slippageBps=50`);
+  if (!r.ok) throw new Error(`Jupiter answered ${r.status}`);
+  const q = await r.json();
+  const hops = (q.routePlan || []).map((p) => p.swapInfo?.label).filter(Boolean);
+  return { lamports, out: BigInt(q.outAmount), via: [...new Set(hops)].join(", ") || "Jupiter" };
+}
+
+function renderMarket() {
+  if (!market) return;
+  const now = lastCg / 1000;
+  const row = (name, m) => `<tr><td>${name}</td><td>${usd(m.usd, m.usd < 10 ? 4 : 2)}</td><td>${big(m.vol)}</td><td>${Math.max(0, Math.round(now - m.at))} s ago</td></tr>`;
+  $("market").innerHTML = row("SOL", market.sol) + row("USDC", market.usdc);
+}
+
+// The same rules the nodes apply (cg.aggregate), in the same order: stale, thin, too big, unfair.
+function expectations(lamports, minUnits) {
+  const p = info?.check?.params;
+  if (!p || !market) return [];
+  const [maxDevBps, maxUsd, maxAge, minVol, maxSizeBps] = p;
+  const now = lastCg / 1000;
+  const inSol = Number(lamports) / 1e9, out = minUnits === undefined ? undefined : Number(minUnits) / 1e6;
+  const oldest = Math.min(market.sol.at, market.usdc.at);
+  const thinner = Math.min(market.sol.vol, market.usdc.vol);
+  const worth = inSol * market.sol.usd;
+  const sizeCap = (thinner * maxSizeBps) / 10000;
+  const ratio = out === undefined ? undefined : (out * market.usdc.usd) / worth;
+  return [
+    { key: "fresh", name: "Fresh data", ok: oldest + maxAge >= now, why: `CoinGecko updated both prices at most ${maxAge} s before the read (the older: ${Math.max(0, Math.round(now - oldest))} s)` },
+    { key: "liquid", name: "Liquid", ok: thinner >= minVol, why: `both tokens trade at least ${big(minVol)} a day (the thinner: ${big(thinner)})` },
+    { key: "size", name: "Size", ok: worth <= maxUsd && worth <= sizeCap, why: `at most ${usd(maxUsd, 0)} and ${(maxSizeBps / 100).toFixed(2)}% of the thinner token's daily volume (this trade: ${usd(worth)})` },
+    { key: "price", name: "Fair price", ok: ratio === undefined ? undefined : ratio * 10000 >= 10000 - maxDevBps, why: `the minimum is worth at least ${((10000 - maxDevBps) / 100).toFixed(2)}% of the SOL sold${ratio === undefined ? "" : ` (this trade: ${(ratio * 100).toFixed(2)}%)`}` },
+  ];
+}
+
+function renderRules(signedKey) {
+  const lamports = units($("amount").value, 9), min = units($("min").value, 6);
+  const rows = lamports ? expectations(lamports, min) : [];
+  if (!market) $("rules-sub").textContent = "Set on chain in the policy. The marks need CoinGecko's numbers, which this page could not read yet.";
+  const sigs = info ? `<li><span class="mark ok">✓</span><span class="name">Signatures</span><span class="why">at least ${info.signaturesRequired} oracle nodes sign the verdict</span></li>` : "";
+  $("rules").innerHTML = rows.map((r) => {
+    const mark = r.ok === undefined ? `<span class="mark wait">·</span>` : r.ok ? `<span class="mark ok">✓</span>` : `<span class="mark no">✗</span>`;
+    return `<li class="${signedKey === r.key ? "signed" : ""}">${mark}<span class="name">${r.name}</span><span class="why">${esc(r.why)}</span></li>`;
+  }).join("") + sigs;
+}
+
+function renderTrade() {
+  const lamports = units($("amount").value, 9), min = units($("min").value, 6);
+  $("trade-line").innerHTML = `${lamports ? esc(text(lamports, 9)) : "…"} SOL <span class="arrow">for at least</span> ${min ? esc(Number(text(min, 6)).toLocaleString("en-US", { maximumFractionDigits: 6 })) : "…"} USDC`;
+  if (quote && lamports === quote.lamports) {
+    $("route").textContent = `Jupiter quotes ${Number(text(quote.out, 6)).toLocaleString("en-US", { maximumFractionDigits: 6 })} USDC via ${quote.via}.`;
+    $("min-hint").textContent = min ? `${(Number(min * 100000n / quote.out) / 1000).toFixed(2)}% of Jupiter's quote` : "";
+  }
+  $("amount-hint").textContent = lamports ? "" : "Enter an amount, like 1 or 0.25";
+  renderRules();
+}
+
+async function requote() {
+  const lamports = units($("amount").value, 9);
+  if (!lamports) return renderTrade();
+  try {
+    $("route").textContent = "Getting a quote from Jupiter…";
+    const q = await getQuote(lamports);
+    if (units($("amount").value, 9) !== lamports) return;
+    quote = q;
+  } catch (e) {
+    $("route").textContent = `No quote: ${e.message}. You can still type a minimum.`;
+  }
+  renderTrade();
+}
+
+async function setTry(kind) {
+  document.querySelectorAll(".try").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.try === kind)));
+  let lamports = 1_000_000_000n;
+  if (kind === "big") {
+    const m = market || (await getMarket().catch(() => undefined));
+    const cap = info?.check?.params?.[1] ?? 1000;
+    lamports = m ? BigInt(Math.ceil((cap * 1.25) / m.sol.usd)) * 1_000_000_000n : 25_000_000_000n;
+  }
+  $("amount").value = text(lamports, 9);
+  await requote();
+  if (quote && quote.lamports === lamports) {
+    const keep = kind === "worse" ? 9500n : 9950n;
+    $("min").value = text((quote.out * keep) / 10000n, 6);
+  }
+  renderTrade();
+  clearVerdict();
+}
+
+function clearVerdict() {
+  $("verdict").innerHTML = `<h2>The nodes' verdict</h2><p class="empty">Nothing signed for this trade yet. Press "Ask the oracle nodes" to run a live round.</p>`;
+}
+
+async function ask(ev) {
+  ev.preventDefault();
+  if (busy) return;
+  const lamports = units($("amount").value, 9), min = units($("min").value, 6);
+  if (!lamports || !min) {
+    $("min-hint").textContent = min ? "" : "Enter the minimum, like 57.3";
+    return;
+  }
+  busy = true;
+  $("go").disabled = true;
+  $("go").textContent = "Waiting for signatures…";
+  $("verdict").innerHTML = `<h2>The nodes' verdict</h2><p class="waiting"><span class="dots"><i></i><i></i><i></i></span>The nodes are fetching CoinGecko and signing. This takes a few seconds.</p>`;
+  getMarket().then(() => { renderMarket(); renderRules(); }).catch(marketError);
+  try {
+    const r = await fetch("api/check", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ inAmount: lamports.toString(), minOut: min.toString() }) });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || `the check failed (${r.status})`);
+    showVerdict(d, lamports, min);
+  } catch (e) {
+    $("verdict").innerHTML = `<h2>The nodes' verdict</h2><p class="error">No verdict: ${esc(e.message)}.</p>`;
+  } finally {
+    busy = false;
+    $("go").disabled = false;
+    $("go").textContent = "Ask the oracle nodes";
+  }
+}
+
+function showVerdict(d, lamports, min) {
+  const [name, key] = VERDICTS[d.verdict.code] || [d.verdict.name, ""];
+  const pass = d.verdict.code === 1;
+  const p = d.check.params;
+  const says = pass
+    ? `The Guard program would accept this exact swap, once: ${esc(text(lamports, 9))} SOL for at least ${esc(text(min, 6))} USDC, while the verdict is fresh. Any other amount, token or minimum needs its own check.`
+    : ({
+        price: `The minimum is worth less than ${((10000 - p[0]) / 100).toFixed(2)}% of the SOL sold at CoinGecko's prices.`,
+        size: `The trade is bigger than the policy allows: over ${usd(p[1], 0)}, or over ${(p[4] / 100).toFixed(2)}% of the thinner token's daily volume.`,
+        liquid: `One of the tokens trades less than ${big(p[3])} a day.`,
+        fresh: `CoinGecko's prices were more than ${p[2]} s old when the nodes read them.`,
+      }[key] || "The check did not pass.") + ` The Guard program refuses a swap with this verdict (CheckBlocked), and the signature stops anyone from editing it into a PASS.`;
+  const seals = Array.from({ length: d.signers }, () => `<span class="seal" aria-hidden="true"></span>`).join("");
+  const ts = new Date(d.timestamp);
+  $("verdict").innerHTML = `
+    <h2>The nodes' verdict</h2>
+    <div class="stamp lands ${pass ? "pass" : "block"}">${esc(name)}</div>
+    <p class="says">${says}</p>
+    <div class="seals">${seals}<span class="of">${d.signers} oracle nodes signed, ${d.signaturesRequired} required, in ${(d.ms / 1000).toFixed(1)} s</span></div>
+    <dl class="facts">
+      <dt>Signed value</dt><dd class="num">${d.verdict.code} (${esc(name)})</dd>
+      <dt>Signed at</dt><dd class="num">${ts.toISOString().slice(11, 23)} UTC</dd>
+      <dt>Round</dt><dd class="hash">${esc(String(d.roundId).replace(/^0x/, ""))}</dd>
+      <dt>Paid by</dt><dd>${d.paidBy === "sponsored" ? "the Guard API's sponsorship; agents can also pay per check in USDC with x402" : esc(d.paidBy)}</dd>
+    </dl>
+    <a class="receipt" href="${esc(d.receipt)}" target="_blank" rel="noopener">Open the round's public receipt</a>`;
+  renderRules(pass ? undefined : key);
+  showBudget(d.remaining);
+  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  $("verdict").scrollIntoView({ block: "nearest", behavior: calm ? "auto" : "smooth" });
+}
+
+document.querySelectorAll(".try").forEach((b) => b.addEventListener("click", () => setTry(b.dataset.try)));
+let t;
+$("amount").addEventListener("input", () => { document.querySelectorAll(".try").forEach((b) => b.setAttribute("aria-pressed", "false")); clearTimeout(t); renderTrade(); t = setTimeout(requote, 400); clearVerdict(); });
+$("min").addEventListener("input", () => { document.querySelectorAll(".try").forEach((b) => b.setAttribute("aria-pressed", "false")); renderTrade(); clearVerdict(); });
+$("compose").addEventListener("submit", ask);
+
+(async () => {
+  await Promise.all([
+    getInfo().catch(() => { $("rules-sub").textContent = "The Guard API did not answer; the rules could not be read."; }),
+    getMarket().then(renderMarket).catch((e) => { renderMarket(); marketError(e); }),
+  ]);
+  await setTry("fair");
+})();
+</script>
+</body>
+</html>
