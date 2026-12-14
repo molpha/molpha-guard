@@ -7,7 +7,7 @@ versions go out from GitHub Actions, the way `@molpha/sdk` and `@molpha/mcp` do.
 
 `npm pack` builds the package (`prepack` runs `tsc -p tsconfig.build.json`) and ships only:
 - `dist/`: ES modules and `.d.ts` files, with imports rewritten from `.ts` to `.js`;
-- `README.md`;
+- `README.md` and `LICENSE`;
 - `package.json`.
 
 The tests, the IDL copy and the TypeScript sources stay out.
@@ -20,9 +20,8 @@ exports `.ts` sources would not load.
 
 ## Before the first publish
 
-1. **License.** Add a `LICENSE` file at the repository root and a `"license"` field in
-   `packages/client/package.json`. `@molpha/sdk` and `@molpha/mcp` are MIT. Without a license, npm
-   shows none and the package is not open to reuse.
+1. **License.** MIT, as `@molpha/sdk` and `@molpha/mcp`. The file is at the repository root and in
+   `packages/client/`, because npm ships a LICENSE only from the package's own folder.
 2. **npm account.** You need an account that is a member of the `molpha` npm organization, with
    publish rights and two-factor authentication on.
 3. **Version.** The first release is `0.1.0`, as in `package.json` now.
@@ -40,7 +39,7 @@ npm pack --dry-run
 ```
 
 `npm pack --dry-run` lists what would ship. Check that it is the eight files under `dist/` plus
-`README.md` and `package.json`. Then:
+`README.md`, `LICENSE` and `package.json`. Then:
 
 ```bash
 npm login
