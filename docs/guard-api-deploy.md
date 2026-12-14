@@ -41,12 +41,14 @@ the CoinGecko key did when the gateway held it.
 Create `guard-api-dev` and `guard-api-main` in molpha/molpha-guard (Settings, Environments). Settings
 are per environment.
 
+The host pulls the image with the deploy run's own token (`packages: read`), so no registry token is
+stored anywhere; the host logs out of ghcr.io right after the pull, and the token expires when the run ends.
+
 ### Secrets
 
 | Name | What |
 | --- | --- |
 | `GUARD_API_SSH_PRIVATE_KEY` | SSH key (ed25519) of `GUARD_API_SSH_USER` on the gateway host: the gateway's own deploy key, set again here (secrets do not cross repositories), or a key of its own |
-| `GHCR_TOKEN` | Token with `read:packages` that can pull the private image |
 | `SOLANA_RPC_URL` | RPC the API reads Guard accounts, the Molpha Registry and mints from. Kept as a secret because an authenticated URL carries its key |
 | `CG_KEY` | Molpha's CoinGecko key. It leaves the API only sealed for the nodes |
 | `SPONSOR_DELEGATE_KEY` | The delegate keypair (JSON array or base58). Only where `SPONSORED_POLICIES` is set |
@@ -58,7 +60,6 @@ are per environment.
 | `GUARD_API_HOST`, `GUARD_API_SSH_USER` | yes | The gateway host of this environment (the gateway's `GATEWAY_HOST`) and an SSH user that can run Docker and write `/var/lib/molpha-guard-api` and the gateway's `caddy/sites/` |
 | `GUARD_API_DOMAIN` | yes | Public name, for example `guard-api-dev.molpha.io`; its DNS A record must point at the gateway host before the deploy, so Caddy can get a certificate |
 | `GATEWAY_CONTAINER` | no | The gateway's container name (default `molpha-gateway`, as both gateway deploys name it); its network and Caddy are `<name>-net` and `<name>-caddy` |
-| `GHCR_USERNAME` | no | User that owns `GHCR_TOKEN` (default: `molpha`) |
 | `MOLPHA_GATEWAY_URL` | no | The gateway rounds run on (default `http://<GATEWAY_CONTAINER>:8080`, the gateway on the same host) |
 | `MOLPHA_PROGRAM_ID` | yes | The Molpha program that gateway serves. The API refuses to run rounds if the gateway reports another one |
 | `GUARD_PROGRAM_ID` | yes | The Guard program: `GHdJWu8oah7ALUKpbPwLHrbksYTd9KdNcjZ1BCsosVgg` on devnet |
