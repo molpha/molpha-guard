@@ -12,6 +12,11 @@ Built for [Long Tail](https://superteam.fun/earn/hackathon/long-tail) (CoinGecko
 and ask the oracle nodes for a live signed verdict: a fair trade gets PASS, a bad price or an oversized
 trade gets a BLOCK. The full swap runs in the demo below.
 
+**Your own policy and agent: [molpha-guard-check.vercel.app/owner](https://molpha-guard-check.vercel.app/owner).**
+Connect a wallet on devnet, create a policy with the rules you pick, set your agent's key and deposit.
+Your agent then trades under that policy through the [Guard MCP server](packages/mcp/README.md), including
+long-tail tokens that CoinGecko lists only on-chain. See [Your policy, your agent](#your-policy-your-agent).
+
 ![The demo: CoinGecko's market, the nodes' signed PASS, and the guarded swap](docs/images/demo-swap.png)
 
 ## Run the demo
@@ -123,7 +128,47 @@ one exact trade, is signed by the nodes, and is accepted once, while fresh. It d
 trusted to call the Guard API honestly: the API's answer is checked on chain like the agent's.
 
 **Long-tail tokens.** For a token CoinGecko lists only on-chain, a curator pins a pool for it, and the
-`cg.pool` check prices it from that pool. Curators also alias test mints to real ones on devnet.
+`cg.pool` check prices it from that pool: its price, its reserve and its trades in the last hour.
+Curators also alias test mints to real ones on devnet. Two are pinned today. Both have no CoinGecko
+aggregate price, but liquid pools and Jupiter routes:
+
+| Token | Mainnet mint | Pinned pool | Devnet test mint |
+| --- | --- | --- | --- |
+| wNEAR (Wormhole) | `3ZLekZYq2qkZiSpnSvabjit34tUkjSwD1JFuW9as9wBG` | Raydium wNEAR/USDC `gyYigqG8vdEMkDNTTVL6at2msbHdTDWyb6bccyR238U` | `8deVLudWnxfzkY1ePZWhGM6SacUHDuBeJn8DuDfcz6rM` |
+| GTR (GETTR) | `CatEvkKVmK2fsiVJZ3EzEBuCW8bmNoHKxsXvbBggdebp` | Raydium CLMM GTR/USDC `6tgpinsu1Mj5tr6c3HE8BXCGa1jfTtX86jGWYouKwrtV` | `4WqHPrT2iPLrn6erGyERcpEMpHoAxF44hmyooY31sLmb` |
+
+A curator adds one with `packages/admin/src/hint.ts --unlisted <mint> --pool <pool>` and
+`packages/admin/src/alias.ts`.
+
+## Your policy, your agent
+
+1. **The agent's key.** Run `node packages/mcp/src/call.ts guard_agent`. The Guard MCP server makes the
+   agent a key on first use (at `~/.config/molpha-guard/agent.json`) and prints its public key.
+2. **The policy.** On the [owner page](https://molpha-guard-check.vercel.app/owner), connect a wallet on
+   devnet and create a policy:
+   - which checks apply: CoinGecko's aggregate price for listed tokens, the pinned pool for long-tail
+     tokens, or both;
+   - how strict each check is: price tolerance, largest trade, the floor for volume or reserve, and the
+     oldest price allowed;
+   - how many nodes must sign, and how many swaps a day;
+   - the agent's key.
+   Then deposit SOL into the vault. The page shows the vault, the rules and the checks left today. You can
+   pause the policy, change its agent or rules, and withdraw at any time.
+3. **The agent.** Add the MCP server to the agent, for example to Claude Code:
+
+```bash
+claude mcp add molpha-guard -e GUARD_POLICY=<your policy> -- node packages/mcp/src/server.ts
+```
+
+The agent gets four tools: `guard_agent`, `guard_policy`, `guard_check` and `guard_swap`.
+`guard_swap` checks the trade and, on PASS, swaps with the agent's key on a local mainnet fork seeded
+with your devnet vault. Three swaps from one session, each signed by 3 nodes after reading CoinGecko:
+
+| Trade | Check | Route on the fork | Received (minimum) |
+| --- | --- | --- | --- |
+| 0.01 SOL → USDC | `cg.aggregate` | Raydium CLMM → Whirlpool | 0.569908 (0.567032) |
+| 0.01 SOL → GTR | `cg.pool` | Raydium CLMM | 5.91161913 (5.882061035) |
+| 0.005 SOL → wNEAR | `cg.pool` | Meteora DLMM | 0.119086577 (0.118491145) |
 
 ## How CoinGecko API is used
 
@@ -170,6 +215,7 @@ Price data by [CoinGecko](https://www.coingecko.com/en/api?utm_source=molpha-gua
 | Molpha program | [`MoLFzbM2hpKDGRmsbvB4vLdrNLHyZU8TkXQ1izbbtmB`](https://explorer.solana.com/address/MoLFzbM2hpKDGRmsbvB4vLdrNLHyZU8TkXQ1izbbtmB?cluster=devnet) |
 | Demo policy | [`4rCmHdrn1wcjSp3WdZLvWcrVgGbQHxxnfBsiLsKu72iV`](https://explorer.solana.com/address/4rCmHdrn1wcjSp3WdZLvWcrVgGbQHxxnfBsiLsKu72iV?cluster=devnet) |
 | Demo vault | [`2QpjpQ5M6KEyihFtjvqnfFXYbuC3AhNu2D8VpFBwkjCD`](https://explorer.solana.com/address/2QpjpQ5M6KEyihFtjvqnfFXYbuC3AhNu2D8VpFBwkjCD?cluster=devnet) |
+| Check page, owner page | [molpha-guard-check.vercel.app](https://molpha-guard-check.vercel.app), [`/owner`](https://molpha-guard-check.vercel.app/owner) |
 | Guard API | `https://guard-api.molpha.io` (`GET /v1/info`, `POST /v1/render`, `POST /v1/check`) |
 | Round receipts | `https://app.molpha.io/rounds/<round id>` |
 | A guarded swap on devnet | [`h35WdzmK…`](https://explorer.solana.com/tx/h35WdzmKwHmnVxmu1qoZTJJdERFaPxaBfKuLLUFk3HvCq6mNu6YBY9mLSyxqy7KyG7QiunEMVzBr34qufbLvd8e?cluster=devnet) |
@@ -190,7 +236,8 @@ A round's public receipt: the signed value 1 is PASS, signed by 3 of the round's
 | [`packages/template`](packages/template) | The check sources and templates, and the test vectors in [`vectors`](vectors) |
 | [`packages/admin`](packages/admin), [`scripts/deploy`](scripts/deploy) | Deploy, templates, policies, aliases and hints |
 | [`packages/fork-demo`](packages/fork-demo) | The demo |
-| [`packages/check-page`](packages/check-page) | The [check page](https://molpha-guard-check.vercel.app): runs the check for a SOL → USDC trade |
+| [`packages/check-page`](packages/check-page) | The [check page](https://molpha-guard-check.vercel.app) (a live check for a SOL → USDC trade) and the [owner page](https://molpha-guard-check.vercel.app/owner) (your policies) |
+| [`packages/mcp`](packages/mcp) | The Guard MCP server: tools for an agent to read its policy, check a trade and run a guarded swap |
 | [`go/guardcheck`](go/guardcheck), [`go/guardapi`](go/guardapi) | Rendering in Go, and the Guard API ([deploy](docs/guard-api-deploy.md)) |
 
 Checks, as CI runs them:
@@ -213,7 +260,8 @@ Molpha's oracle network (nodes, gateway, its Solana program and the verifier) ex
 and is used as it is. **Everything in this repository was built from 1 December** (first commit on
 3 December): the check design and its templates, the Guard program, the Guard API with its sponsored
 checks (paid from a Molpha subscription through a delegate key, so a policy can offer free checks to its
-agents), the `@molpha/guard` client, the admin tools, the demo and the check page.
+agents), the `@molpha/guard` client, the admin tools, the demo, the check page, the owner page, the MCP
+server for agents, and the long-tail pins.
 
 ## Limits
 
@@ -224,7 +272,12 @@ agents), the `@molpha/guard` client, the admin tools, the demo and the check pag
   holds it to the checked minimum.
 - **The demo's routes** use ordinary AMMs by default (`--dexes all` for any venue): one proprietary market
   maker (HumidiFi) fills below its quote on a fork.
-- **Sponsored budget.** The demo policy's checks are free up to 500 a day; a run uses three.
+- **Sponsored budget.** The demo policy's checks are free up to 500 a day; a demo run uses three. Every
+  other policy gets 20 free checks a day, 300 a day across all of them. Past that, a check is paid with
+  x402, which the MCP server does not make yet.
+- **Agents swap on the fork.** A policy and its vault live on devnet, but devnet has no real pools. The
+  MCP server runs each guarded swap on a local mainnet fork seeded with the vault, so the owner page does
+  not list those swaps.
 
 ## License
 

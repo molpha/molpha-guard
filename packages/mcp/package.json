@@ -1,0 +1,22 @@
+{
+  "name": "@molpha-guard/mcp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MCP server for an AI agent trading from a Molpha Guard vault: read the policy, check a trade, run a guarded swap on a mainnet fork.",
+  "type": "module",
+  "bin": { "molpha-guard-mcp": "src/server.ts" },
+  "scripts": {
+    "start": "node src/server.ts",
+    "call": "node src/call.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.29.0",
+    "@solana/web3.js": "1.98.4",
+    "zod": "3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "typescript": "5.9.3"
+  }
+}
