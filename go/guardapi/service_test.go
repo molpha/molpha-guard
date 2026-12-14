@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -102,20 +103,25 @@ func (g *gatewayMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			g.answer(w, r, body)
 			return
 		}
-		g.pass(w, 1, 0b111)
+		g.pass(w, body, 1, 0b111)
 	default:
 		http.NotFound(w, r)
 	}
 }
 
-func (g *gatewayMock) pass(w http.ResponseWriter, value byte, bitmap byte) {
+// pass answers a round as the gateway does, with the attestation's shape (field sizes as on chain) and
+// the sourceId the request named; the signature material is filler.
+func (g *gatewayMock) pass(w http.ResponseWriter, body map[string]any, value byte, bitmap byte) {
 	var v, bm [32]byte
 	v[31], bm[31] = value, bitmap
+	sourceID, _ := body["sourceId"].(string)
 	writeJSON(w, 200, map[string]any{"status": "completed", "data": map[string]any{
 		"roundId": "0xround",
 		"attestation": map[string]any{
-			"payload":   map[string]any{"value": "0x" + hex.EncodeToString(v[:]), "sourceId": "0x", "registryVersion": g.version, "signaturesRequired": 3, "timestamp": 1},
-			"signature": map[string]any{"signature": "0x01", "commitment": "0x02", "signersBitmap": "0x" + hex.EncodeToString(bm[:])},
+			"payload": map[string]any{"value": "0x" + hex.EncodeToString(v[:]), "sourceId": sourceID, "registryVersion": g.version,
+				"signaturesRequired": 3, "timestamp": 1765000000100},
+			"signature": map[string]any{"signature": "0x" + strings.Repeat("11", 32), "commitment": "0x" + strings.Repeat("22", 20),
+				"signersBitmap": "0x" + hex.EncodeToString(bm[:])},
 		},
 	}})
 }
@@ -366,6 +372,16 @@ func TestSponsoredCheck(t *testing.T) {
 	if r["inDecimals"].(float64) != 9 || r["outDecimals"].(float64) != 6 || r["policy"] != h.f.Policy.String() || r["guardProgram"] != h.f.Program.String() {
 		t.Fatalf("request %v", r)
 	}
+	acc := data["accounts"].(map[string]any)
+	if acc["template"] != h.f.AggTpl.String() || acc["registry"] != RegistryPDA(molphaProgram, 7).String() ||
+		acc["inTokenProgram"] != TokenProgram.String() || acc["outTokenProgram"] != TokenProgram.String() {
+		t.Fatalf("accounts %v", acc)
+	}
+	for _, k := range []string{"hint", "inAlias", "outAlias"} {
+		if _, ok := acc[k]; ok {
+			t.Fatalf("accounts name a %s the check does not use: %v", k, acc)
+		}
+	}
 	if got := h.sponsorLeft(); got != 1 {
 		t.Fatalf("sponsor left %d, want 1", got)
 	}
@@ -383,6 +399,9 @@ func TestRenderMatchesCheck(t *testing.T) {
 		t.Fatal("render ran a round")
 	}
 	rendered := m["data"].(map[string]any)
+	if acc := rendered["accounts"].(map[string]any); acc["template"] != h.f.AggTpl.String() || acc["registry"] != nil {
+		t.Fatalf("render accounts %v", acc)
+	}
 	src := rawSource(t, out)
 	_, cm, _ := h.post(t, "/v1/check", h.body(SOL, USDC, nil), nil)
 	if rendered["sourceId"] != cm["data"].(map[string]any)["sourceId"] || resp.Header.Get("Molpha-Source-Id") != rendered["sourceId"] {
@@ -395,9 +414,9 @@ func TestRenderMatchesCheck(t *testing.T) {
 
 func TestX402IsForwarded(t *testing.T) {
 	h := newHarness(t, true) // sponsored, but a payment the caller brings wins
-	h.gw.answer = func(w http.ResponseWriter, r *http.Request, _ map[string]any) {
+	h.gw.answer = func(w http.ResponseWriter, r *http.Request, body map[string]any) {
 		w.Header().Set("PAYMENT-RESPONSE", "receipt")
-		h.gw.pass(w, 2, 0b10011)
+		h.gw.pass(w, body, 2, 0b10011)
 	}
 	resp, m, out := h.post(t, "/v1/check", h.body(SOL, USDC, nil), map[string]string{"PAYMENT-SIGNATURE": "payload=="})
 	if resp.StatusCode != 200 {
@@ -606,7 +625,7 @@ func TestGatewayOfAnotherProgram(t *testing.T) {
 
 func TestAttestationSignersMustResolve(t *testing.T) {
 	h := newHarness(t, true)
-	h.gw.answer = func(w http.ResponseWriter, _ *http.Request, _ map[string]any) { h.gw.pass(w, 1, 0b1001) } // bit 3 is the hole
+	h.gw.answer = func(w http.ResponseWriter, _ *http.Request, body map[string]any) { h.gw.pass(w, body, 1, 0b1001) } // bit 3 is the hole
 	resp, m, _ := h.post(t, "/v1/check", h.body(SOL, USDC, nil), nil)
 	if resp.StatusCode != http.StatusBadGateway || errCode(m) != "bad_attestation" {
 		t.Fatalf("%d %v", resp.StatusCode, m)
@@ -642,9 +661,9 @@ func TestInfo(t *testing.T) {
 	defer resp.Body.Close()
 	var m struct {
 		Data struct {
-			Network, GuardProgram, MolphaProgram string
-			Templates                            []struct{ Name, Keccak string }
-			Sponsored                            []struct {
+			Network, GatewayPDA, GuardProgram, MolphaProgram string
+			Templates                                        []struct{ Name, Keccak string }
+			Sponsored                                        []struct {
 				Policy            string
 				PerDay, Remaining int
 			}
@@ -654,7 +673,7 @@ func TestInfo(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := m.Data
-	if d.Network != "solana:test" || d.GuardProgram != h.f.Program.String() || d.MolphaProgram != molphaProgram.String() ||
+	if d.Network != "solana:test" || d.GatewayPDA != gatewayPDA.String() || d.GuardProgram != h.f.Program.String() || d.MolphaProgram != molphaProgram.String() ||
 		len(d.Templates) != len(curatedSet(t)) || len(d.Sponsored) != 1 || d.Sponsored[0].Policy != h.f.Policy.String() || d.Sponsored[0].Remaining != 2 {
 		t.Fatalf("%+v", d)
 	}
@@ -751,5 +770,32 @@ func TestUnreachableGatewayReturnsTheSponsoredRound(t *testing.T) {
 	}
 	if _, _, ok := h.svc.Budget.Take(1000 - 4); !ok {
 		t.Fatal("a round that was never sent kept its provider calls")
+	}
+}
+
+// TestClientFixture writes a real /v1/check answer (sponsored PASS, SOL to USDC on the program-written
+// accounts) for the TS client's contract test: GUARD_WRITE_CLIENT_FIXTURE=1 go test ./guardapi -run TestClientFixture.
+// Without the variable it checks that the answer still has the fields the client reads.
+func TestClientFixture(t *testing.T) {
+	h := newHarness(t, true)
+	resp, m, out := h.post(t, "/v1/check", h.body(SOL, USDC, nil), nil)
+	if resp.StatusCode != 200 {
+		t.Fatalf("%d %s", resp.StatusCode, out)
+	}
+	data := m["data"].(map[string]any)
+	for _, k := range []string{"verdict", "check", "sourceId", "roundId", "attestation", "coalitionKey", "request", "accounts", "paidBy"} {
+		if _, ok := data[k]; !ok {
+			t.Fatalf("the answer lacks %s", k)
+		}
+	}
+	if os.Getenv("GUARD_WRITE_CLIENT_FIXTURE") == "" {
+		return
+	}
+	var pretty bytes.Buffer
+	if err := json.Indent(&pretty, out, "", "  "); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("../../packages/client/test/api-check.json", append(pretty.Bytes(), '\n'), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }

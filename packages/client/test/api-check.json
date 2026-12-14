@@ -1,0 +1,68 @@
+{
+  "data": {
+    "verdict": {
+      "code": 1,
+      "name": "PASS"
+    },
+    "check": {
+      "family": 1,
+      "familyName": "cg.aggregate",
+      "version": 1,
+      "variant": 0,
+      "template": "agg",
+      "entry": 0,
+      "params": [
+        150,
+        1000,
+        60,
+        1000000,
+        10,
+        0,
+        0,
+        0
+      ]
+    },
+    "sourceId": "0x4d518bd07e429c47f01d096820b238170705e5fed6f0385706a79dc18dabb5b8",
+    "roundId": "0xround",
+    "attestation": {
+      "payload": {
+        "registryVersion": 7,
+        "signaturesRequired": 3,
+        "sourceId": "0x4d518bd07e429c47f01d096820b238170705e5fed6f0385706a79dc18dabb5b8",
+        "timestamp": 1765000000100,
+        "value": "0x0000000000000000000000000000000000000000000000000000000000000001"
+      },
+      "signature": {
+        "commitment": "0x2222222222222222222222222222222222222222",
+        "signature": "0x1111111111111111111111111111111111111111111111111111111111111111",
+        "signersBitmap": "0x0000000000000000000000000000000000000000000000000000000000000007"
+      }
+    },
+    "coalitionKey": {
+      "x": "0x9a32da305d2e376ca62e029470ff0c8de7e2a6642f583f672e836b62adf21c16",
+      "y": "0xeea679c0c4c527fa2c9aac5907131c7850f71b8e7aa041565399553dff969808"
+    },
+    "request": {
+      "inMint": "So11111111111111111111111111111111111111112",
+      "outMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      "inAmount": "1000000000",
+      "minOut": "150000000",
+      "namedInMint": "So11111111111111111111111111111111111111112",
+      "namedOutMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      "inDecimals": 9,
+      "outDecimals": 6,
+      "signaturesRequired": 3,
+      "policy": "35sQeQRP4rsvnGUGa17gMt7czcfC3XtsQYpUDD9sjmUA",
+      "guardProgram": "GHdJWu8oah7ALUKpbPwLHrbksYTd9KdNcjZ1BCsosVgg"
+    },
+    "accounts": {
+      "template": "2uo5wuowdvanoscqFYDVmhHsNo98cEdjHAKoQuVGJZJs",
+      "inTokenProgram": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      "outTokenProgram": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      "registry": "ndRSXjXskaZiNSUBq3CdCkVjrUANCkY8p8fr7ufnfHB"
+    },
+    "paidBy": "sponsored"
+  },
+  "status": "completed"
+}
+

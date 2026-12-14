@@ -1,0 +1,2093 @@
+{
+  "address": "GHdJWu8oah7ALUKpbPwLHrbksYTd9KdNcjZ1BCsosVgg",
+  "metadata": {
+    "name": "molpha_guard",
+    "version": "0.1.0",
+    "spec": "0.1.0",
+    "description": "Molpha Guard: a vault lends a swap's input only against a Molpha attestation of a fair price"
+  },
+  "instructions": [
+    {
+      "name": "finalize_template",
+      "discriminator": [
+        19,
+        194,
+        210,
+        116,
+        183,
+        11,
+        179,
+        143
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "template",
+          "writable": true
+        }
+      ],
+      "args": [
+        {
+          "name": "keccak",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "guarded_close",
+      "discriminator": [
+        25,
+        175,
+        100,
+        144,
+        194,
+        171,
+        191,
+        98
+      ],
+      "accounts": [
+        {
+          "name": "agent",
+          "signer": true,
+          "relations": [
+            "policy"
+          ]
+        },
+        {
+          "name": "policy",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  108,
+                  105,
+                  99,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "policy.owner",
+                "account": "Policy"
+              },
+              {
+                "kind": "account",
+                "path": "policy.id",
+                "account": "Policy"
+              }
+            ]
+          }
+        },
+        {
+          "name": "vault",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "policy"
+              }
+            ]
+          }
+        },
+        {
+          "name": "in_mint"
+        },
+        {
+          "name": "out_mint"
+        },
+        {
+          "name": "vault_in",
+          "writable": true
+        },
+        {
+          "name": "vault_out",
+          "writable": true
+        },
+        {
+          "name": "agent_in",
+          "writable": true
+        },
+        {
+          "name": "agent_out",
+          "writable": true
+        },
+        {
+          "name": "in_token_program"
+        },
+        {
+          "name": "out_token_program"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "guarded_open",
+      "discriminator": [
+        41,
+        250,
+        224,
+        41,
+        224,
+        15,
+        139,
+        13
+      ],
+      "accounts": [
+        {
+          "name": "agent",
+          "signer": true,
+          "relations": [
+            "policy"
+          ]
+        },
+        {
+          "name": "policy",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  108,
+                  105,
+                  99,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "policy.owner",
+                "account": "Policy"
+              },
+              {
+                "kind": "account",
+                "path": "policy.id",
+                "account": "Policy"
+              }
+            ]
+          }
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "vault",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "policy"
+              }
+            ]
+          }
+        },
+        {
+          "name": "in_mint"
+        },
+        {
+          "name": "out_mint"
+        },
+        {
+          "name": "vault_in",
+          "writable": true
+        },
+        {
+          "name": "agent_in",
+          "writable": true
+        },
+        {
+          "name": "agent_out"
+        },
+        {
+          "name": "in_token_program"
+        },
+        {
+          "name": "out_token_program"
+        },
+        {
+          "name": "template",
+          "docs": [
+            "A published template of one of the policy's check entries (matched, and its",
+            "applicability checked, in the handler)."
+          ]
+        },
+        {
+          "name": "registry",
+          "docs": [
+            "liveness at the clock checked in the handler."
+          ]
+        },
+        {
+          "name": "instructions",
+          "address": "Sysvar1nstructions1111111111111111111111111"
+        },
+        {
+          "name": "hint",
+          "docs": [
+            "The curator's hint for the template's hinted side; a hinted template needs it."
+          ],
+          "optional": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  104,
+                  105,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "hint.family",
+                "account": "Hint"
+              },
+              {
+                "kind": "account",
+                "path": "hint.subject",
+                "account": "Hint"
+              }
+            ]
+          }
+        },
+        {
+          "name": "in_alias",
+          "docs": [
+            "Devnet demo: test mints rendered as the real mints they stand for."
+          ],
+          "optional": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  108,
+                  105,
+                  97,
+                  115
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "in_mint"
+              }
+            ]
+          }
+        },
+        {
+          "name": "out_alias",
+          "optional": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  108,
+                  105,
+                  97,
+                  115
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "out_mint"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "in_amount",
+          "type": "u64"
+        },
+        {
+          "name": "min_out",
+          "type": "u64"
+        },
+        {
+          "name": "attestation",
+          "type": {
+            "defined": {
+              "name": "Attestation"
+            }
+          }
+        },
+        {
+          "name": "coalition_key",
+          "type": {
+            "defined": {
+              "name": "CoalitionKey"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "init_config",
+      "discriminator": [
+        23,
+        235,
+        115,
+        232,
+        168,
+        96,
+        1,
+        231
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "init_policy",
+      "discriminator": [
+        45,
+        234,
+        110,
+        100,
+        209,
+        146,
+        191,
+        86
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "policy",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  108,
+                  105,
+                  99,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              },
+              {
+                "kind": "arg",
+                "path": "id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "vault",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "policy"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "id",
+          "type": "u64"
+        },
+        {
+          "name": "agent",
+          "type": "pubkey"
+        },
+        {
+          "name": "params",
+          "type": {
+            "defined": {
+              "name": "PolicyParams"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "init_template",
+      "discriminator": [
+        73,
+        13,
+        24,
+        163,
+        247,
+        130,
+        6,
+        17
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "template",
+          "writable": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "family",
+          "type": "u16"
+        },
+        {
+          "name": "version",
+          "type": "u32"
+        },
+        {
+          "name": "variant",
+          "type": "u8"
+        },
+        {
+          "name": "len",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "pause_policy",
+      "discriminator": [
+        162,
+        125,
+        168,
+        118,
+        196,
+        17,
+        113,
+        165
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "signer": true,
+          "relations": [
+            "policy"
+          ]
+        },
+        {
+          "name": "policy",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  108,
+                  105,
+                  99,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              },
+              {
+                "kind": "account",
+                "path": "policy.id",
+                "account": "Policy"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "paused",
+          "type": "bool"
+        }
+      ]
+    },
+    {
+      "name": "remove_hint",
+      "discriminator": [
+        29,
+        147,
+        178,
+        185,
+        170,
+        204,
+        81,
+        239
+      ],
+      "accounts": [
+        {
+          "name": "curator",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "hint",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  104,
+                  105,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "hint.family",
+                "account": "Hint"
+              },
+              {
+                "kind": "account",
+                "path": "hint.subject",
+                "account": "Hint"
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "set_admin",
+      "discriminator": [
+        251,
+        163,
+        0,
+        52,
+        91,
+        194,
+        187,
+        92
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "admin",
+          "type": "pubkey"
+        }
+      ]
+    },
+    {
+      "name": "set_agent",
+      "discriminator": [
+        154,
+        74,
+        121,
+        91,
+        137,
+        19,
+        101,
+        166
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "signer": true,
+          "relations": [
+            "policy"
+          ]
+        },
+        {
+          "name": "policy",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  108,
+                  105,
+                  99,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              },
+              {
+                "kind": "account",
+                "path": "policy.id",
+                "account": "Policy"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "agent",
+          "type": "pubkey"
+        }
+      ]
+    },
+    {
+      "name": "set_alias",
+      "discriminator": [
+        10,
+        230,
+        117,
+        36,
+        20,
+        115,
+        197,
+        55
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "mint"
+        },
+        {
+          "name": "alias",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  108,
+                  105,
+                  97,
+                  115
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "mint"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "real",
+          "type": "pubkey"
+        }
+      ]
+    },
+    {
+      "name": "set_curator",
+      "discriminator": [
+        115,
+        127,
+        196,
+        219,
+        235,
+        198,
+        96,
+        253
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "curator",
+          "type": "pubkey"
+        }
+      ]
+    },
+    {
+      "name": "set_hint",
+      "discriminator": [
+        120,
+        111,
+        169,
+        242,
+        229,
+        22,
+        138,
+        79
+      ],
+      "accounts": [
+        {
+          "name": "curator",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "hint",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  104,
+                  105,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "family"
+              },
+              {
+                "kind": "arg",
+                "path": "subject"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "family",
+          "type": "u16"
+        },
+        {
+          "name": "subject",
+          "type": "pubkey"
+        },
+        {
+          "name": "counter",
+          "type": "pubkey"
+        },
+        {
+          "name": "keys",
+          "type": {
+            "array": [
+              "pubkey",
+              4
+            ]
+          }
+        },
+        {
+          "name": "text0",
+          "type": "string"
+        },
+        {
+          "name": "text1",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "set_paused",
+      "discriminator": [
+        91,
+        60,
+        125,
+        192,
+        176,
+        225,
+        166,
+        218
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "paused",
+          "type": "bool"
+        }
+      ]
+    },
+    {
+      "name": "update_policy",
+      "discriminator": [
+        212,
+        245,
+        246,
+        7,
+        163,
+        151,
+        18,
+        57
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "signer": true,
+          "relations": [
+            "policy"
+          ]
+        },
+        {
+          "name": "policy",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  108,
+                  105,
+                  99,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              },
+              {
+                "kind": "account",
+                "path": "policy.id",
+                "account": "Policy"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "params",
+          "type": {
+            "defined": {
+              "name": "PolicyParams"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "withdraw",
+      "discriminator": [
+        183,
+        18,
+        70,
+        156,
+        148,
+        109,
+        161,
+        34
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "signer": true,
+          "relations": [
+            "policy"
+          ]
+        },
+        {
+          "name": "policy",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  108,
+                  105,
+                  99,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              },
+              {
+                "kind": "account",
+                "path": "policy.id",
+                "account": "Policy"
+              }
+            ]
+          }
+        },
+        {
+          "name": "vault",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "policy"
+              }
+            ]
+          }
+        },
+        {
+          "name": "mint"
+        },
+        {
+          "name": "vault_token",
+          "writable": true
+        },
+        {
+          "name": "destination",
+          "writable": true
+        },
+        {
+          "name": "token_program"
+        }
+      ],
+      "args": [
+        {
+          "name": "amount",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "write_template",
+      "discriminator": [
+        184,
+        247,
+        213,
+        136,
+        76,
+        252,
+        19,
+        17
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "template",
+          "writable": true
+        }
+      ],
+      "args": [
+        {
+          "name": "offset",
+          "type": "u32"
+        },
+        {
+          "name": "bytes",
+          "type": "bytes"
+        }
+      ]
+    }
+  ],
+  "accounts": [
+    {
+      "name": "GuardConfig",
+      "discriminator": [
+        95,
+        175,
+        118,
+        50,
+        193,
+        113,
+        37,
+        250
+      ]
+    },
+    {
+      "name": "Hint",
+      "discriminator": [
+        13,
+        248,
+        123,
+        185,
+        177,
+        108,
+        254,
+        150
+      ]
+    },
+    {
+      "name": "MintAlias",
+      "discriminator": [
+        61,
+        118,
+        198,
+        205,
+        184,
+        194,
+        227,
+        27
+      ]
+    },
+    {
+      "name": "Policy",
+      "discriminator": [
+        222,
+        135,
+        7,
+        163,
+        235,
+        177,
+        33,
+        68
+      ]
+    },
+    {
+      "name": "Template",
+      "discriminator": [
+        43,
+        26,
+        88,
+        69,
+        69,
+        96,
+        9,
+        79
+      ]
+    }
+  ],
+  "events": [
+    {
+      "name": "SwapClosed",
+      "discriminator": [
+        71,
+        35,
+        64,
+        248,
+        81,
+        171,
+        71,
+        52
+      ]
+    },
+    {
+      "name": "SwapOpened",
+      "discriminator": [
+        31,
+        172,
+        136,
+        212,
+        249,
+        139,
+        42,
+        67
+      ]
+    }
+  ],
+  "errors": [
+    {
+      "code": 6000,
+      "name": "GuardPaused",
+      "msg": "Guard is paused"
+    },
+    {
+      "code": 6001,
+      "name": "PolicyPaused",
+      "msg": "Policy is paused"
+    },
+    {
+      "code": 6002,
+      "name": "BadPolicy",
+      "msg": "Policy parameters out of range"
+    },
+    {
+      "code": 6003,
+      "name": "BadTemplate",
+      "msg": "Template is malformed or does not match its account"
+    },
+    {
+      "code": 6004,
+      "name": "TemplateFinalized",
+      "msg": "Template is already published"
+    },
+    {
+      "code": 6005,
+      "name": "TemplateNotFinalized",
+      "msg": "Template is not published"
+    },
+    {
+      "code": 6006,
+      "name": "TemplateOverflow",
+      "msg": "Write past the end of the template"
+    },
+    {
+      "code": 6007,
+      "name": "TemplateHash",
+      "msg": "Template bytes do not hash to the expected value"
+    },
+    {
+      "code": 6008,
+      "name": "SameMint",
+      "msg": "In and out mint are the same"
+    },
+    {
+      "code": 6009,
+      "name": "BadHint",
+      "msg": "Hint is malformed or belongs to another family"
+    },
+    {
+      "code": 6010,
+      "name": "Decimals",
+      "msg": "Mint decimals above 9"
+    },
+    {
+      "code": 6011,
+      "name": "UnsupportedMint",
+      "msg": "Mint has a Token-2022 extension Guard does not support"
+    },
+    {
+      "code": 6012,
+      "name": "BadAlias",
+      "msg": "Alias does not match the mint"
+    },
+    {
+      "code": 6013,
+      "name": "DailyLimit",
+      "msg": "Daily swap limit reached"
+    },
+    {
+      "code": 6014,
+      "name": "InvalidRegistry",
+      "msg": "Registry is not the canonical live Molpha registry"
+    },
+    {
+      "code": 6015,
+      "name": "InvalidAttestation",
+      "msg": "Attestation signature does not verify"
+    },
+    {
+      "code": 6016,
+      "name": "WrongSource",
+      "msg": "Attestation answers a different request"
+    },
+    {
+      "code": 6017,
+      "name": "BelowMinSignatures",
+      "msg": "Too few node signatures"
+    },
+    {
+      "code": 6018,
+      "name": "CheckBlocked",
+      "msg": "The check did not pass"
+    },
+    {
+      "code": 6019,
+      "name": "AttestationStale",
+      "msg": "Attestation is too old"
+    },
+    {
+      "code": 6020,
+      "name": "TimestampInFuture",
+      "msg": "Attestation is dated in the future"
+    },
+    {
+      "code": 6021,
+      "name": "AttestationReplayed",
+      "msg": "Attestation already used"
+    },
+    {
+      "code": 6022,
+      "name": "BadBracket",
+      "msg": "Transaction must hold exactly one guarded_open and one later guarded_close for this policy"
+    },
+    {
+      "code": 6023,
+      "name": "NotOpen",
+      "msg": "No open swap"
+    },
+    {
+      "code": 6024,
+      "name": "AlreadyOpen",
+      "msg": "A swap is already open"
+    },
+    {
+      "code": 6025,
+      "name": "OpenMismatch",
+      "msg": "Account does not match the open swap"
+    },
+    {
+      "code": 6026,
+      "name": "ShortOutput",
+      "msg": "Swap returned less than min_out"
+    },
+    {
+      "code": 6027,
+      "name": "ZeroAmount",
+      "msg": "Amount must be positive"
+    },
+    {
+      "code": 6028,
+      "name": "TemplateNotInPolicy",
+      "msg": "The template is not one of the policy's check entries"
+    },
+    {
+      "code": 6029,
+      "name": "NotApplicable",
+      "msg": "The template does not apply to this request with the supplied hint"
+    }
+  ],
+  "types": [
+    {
+      "name": "Attestation",
+      "docs": [
+        "Payload plus aggregate Schnorr signature."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "payload",
+            "type": {
+              "defined": {
+                "name": "AttestationPayload"
+              }
+            }
+          },
+          {
+            "name": "signature",
+            "type": {
+              "defined": {
+                "name": "SchnorrSignature"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "AttestationPayload",
+      "docs": [
+        "Signed oracle attestation payload."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "value",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "source_id",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "registry_version",
+            "type": "u32"
+          },
+          {
+            "name": "signatures_required",
+            "type": "u8"
+          },
+          {
+            "name": "timestamp",
+            "docs": [
+              "Round time in unix **milliseconds**."
+            ],
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "CheckEntry",
+      "docs": [
+        "One check the owner accepts: a family at a pinned template version, with its thresholds."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "family",
+            "type": "u16"
+          },
+          {
+            "name": "template_version",
+            "type": "u32"
+          },
+          {
+            "name": "params",
+            "docs": [
+              "p0 max_deviation_bps (< 10000), p1 max_trade_usd, p2 max_ref_age_s; p3..p7 per family."
+            ],
+            "type": {
+              "array": [
+                "u32",
+                8
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "CoalitionKey",
+      "docs": [
+        "Affine coalition key `Σ X_i = (x, y)`, big-endian: an untrusted verification input.",
+        "",
+        "Supplying it lets the verifier check its Jacobian sum against the key instead of normalizing",
+        "the sum with a field inversion (see [`CoalitionAccumulator::compressed_pubkey_with_key`]).",
+        "It is a property of the point, not of the verifier's arithmetic: any secp256k1 library",
+        "computes it as the plain sum of the signers' public keys, in any order.",
+        "",
+        "Not part of the signed message or the cross-VM [`crate::Attestation`]; carry it next to the",
+        "attestation, e.g. in Solana instruction data."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "x",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "y",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "GuardConfig",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "admin",
+            "type": "pubkey"
+          },
+          {
+            "name": "curator",
+            "docs": [
+              "Sets and removes hints."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "paused",
+            "type": "bool"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Hint",
+      "docs": [
+        "A curator's facts about one mint for one family: what it is quoted against and where (a",
+        "pool, an id). Re-pointed when a token migrates."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "family",
+            "type": "u16"
+          },
+          {
+            "name": "subject",
+            "type": "pubkey"
+          },
+          {
+            "name": "counter",
+            "type": "pubkey"
+          },
+          {
+            "name": "keys",
+            "type": {
+              "array": [
+                "pubkey",
+                4
+              ]
+            }
+          },
+          {
+            "name": "text0",
+            "type": "string"
+          },
+          {
+            "name": "text1",
+            "type": "string"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "MintAlias",
+      "docs": [
+        "Devnet demo only: a test mint stands in for `real` in the rendered source. Same decimals."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "real",
+            "type": "pubkey"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "OpenSwap",
+      "docs": [
+        "The swap between `guarded_open` and `guarded_close` of one transaction."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "in_mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "out_mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "agent_in",
+            "type": "pubkey"
+          },
+          {
+            "name": "agent_out",
+            "type": "pubkey"
+          },
+          {
+            "name": "in_amount",
+            "type": "u64"
+          },
+          {
+            "name": "min_out",
+            "type": "u64"
+          },
+          {
+            "name": "agent_in_before",
+            "docs": [
+              "Agent balances before the loan; `guarded_close` sweeps what is above them."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "agent_out_before",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Policy",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "owner",
+            "type": "pubkey"
+          },
+          {
+            "name": "id",
+            "type": "u64"
+          },
+          {
+            "name": "agent",
+            "type": "pubkey"
+          },
+          {
+            "name": "paused",
+            "type": "bool"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "vault_bump",
+            "type": "u8"
+          },
+          {
+            "name": "params",
+            "type": {
+              "defined": {
+                "name": "PolicyParams"
+              }
+            }
+          },
+          {
+            "name": "day",
+            "type": "i64"
+          },
+          {
+            "name": "swaps_today",
+            "type": "u16"
+          },
+          {
+            "name": "last_attestation_ms",
+            "type": "u64"
+          },
+          {
+            "name": "open",
+            "type": {
+              "option": {
+                "defined": {
+                  "name": "OpenSwap"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "PolicyParams",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "checks",
+            "docs": [
+              "One to `MAX_CHECKS` entries, in the owner's preference order; (family, version) unique."
+            ],
+            "type": {
+              "vec": {
+                "defined": {
+                  "name": "CheckEntry"
+                }
+              }
+            }
+          },
+          {
+            "name": "min_signatures",
+            "docs": [
+              "Node signatures required, on top of the round's own quorum."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "max_attestation_age_s",
+            "type": "u32"
+          },
+          {
+            "name": "max_future_drift_s",
+            "docs": [
+              "How far ahead of the chain clock a round may be dated (the clock lags wall time)."
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "max_swaps_per_day",
+            "type": "u16"
+          }
+        ]
+      }
+    },
+    {
+      "name": "SchnorrSignature",
+      "docs": [
+        "Aggregate Schnorr signature material."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "agg_sig_s",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "commitment",
+            "type": {
+              "array": [
+                "u8",
+                20
+              ]
+            }
+          },
+          {
+            "name": "signers_bitmap",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "SwapClosed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "policy",
+            "type": "pubkey"
+          },
+          {
+            "name": "in_amount",
+            "type": "u64"
+          },
+          {
+            "name": "in_returned",
+            "type": "u64"
+          },
+          {
+            "name": "out_received",
+            "type": "u64"
+          },
+          {
+            "name": "min_out",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "SwapOpened",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "policy",
+            "type": "pubkey"
+          },
+          {
+            "name": "source_id",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "timestamp_ms",
+            "type": "u64"
+          },
+          {
+            "name": "family",
+            "type": "u16"
+          },
+          {
+            "name": "template_version",
+            "type": "u32"
+          },
+          {
+            "name": "variant",
+            "type": "u8"
+          },
+          {
+            "name": "in_mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "out_mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "in_amount",
+            "type": "u64"
+          },
+          {
+            "name": "min_out",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Template",
+      "docs": [
+        "A published check source: one variant of one family at one version. The body follows the",
+        "header in the account data (at `Template::BODY_OFFSET`); Anchor reads the header only."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "family",
+            "type": "u16"
+          },
+          {
+            "name": "version",
+            "type": "u32"
+          },
+          {
+            "name": "variant",
+            "type": "u8"
+          },
+          {
+            "name": "finalized",
+            "type": "bool"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "len",
+            "type": "u32"
+          }
+        ]
+      }
+    }
+  ]
+}
