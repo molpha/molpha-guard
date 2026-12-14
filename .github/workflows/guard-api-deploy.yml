@@ -19,6 +19,8 @@ on:
 
 permissions:
   contents: read
+  # The run's own token pulls this repository's image; it expires when the run ends.
+  packages: read
 
 concurrency:
   group: guard-api-deploy-${{ inputs.environment }}
@@ -40,7 +42,6 @@ jobs:
           SPONSORED_POLICIES: ${{ vars.SPONSORED_POLICIES }}
           SPONSOR_OWNER: ${{ vars.SPONSOR_OWNER }}
           HAS_SSH_KEY: ${{ secrets.GUARD_API_SSH_PRIVATE_KEY != '' }}
-          HAS_GHCR_TOKEN: ${{ secrets.GHCR_TOKEN != '' }}
           HAS_RPC: ${{ secrets.SOLANA_RPC_URL != '' }}
           HAS_CG_KEY: ${{ secrets.CG_KEY != '' }}
           HAS_DELEGATE: ${{ secrets.SPONSOR_DELEGATE_KEY != '' }}
@@ -52,7 +53,7 @@ jobs:
           for v in GUARD_API_HOST GUARD_API_SSH_USER GUARD_API_DOMAIN MOLPHA_PROGRAM_ID GUARD_PROGRAM_ID; do
             [ -n "${!v}" ] || missing="$missing $v"
           done
-          for s in SSH_KEY:GUARD_API_SSH_PRIVATE_KEY GHCR_TOKEN:GHCR_TOKEN RPC:SOLANA_RPC_URL CG_KEY:CG_KEY; do
+          for s in SSH_KEY:GUARD_API_SSH_PRIVATE_KEY RPC:SOLANA_RPC_URL CG_KEY:CG_KEY; do
             flag="HAS_${s%%:*}"
             [ "${!flag}" = "true" ] || missing="$missing ${s#*:}"
           done
@@ -88,8 +89,8 @@ jobs:
         env:
           GUARD_API_HOST: ${{ vars.GUARD_API_HOST }}
           GUARD_API_SSH_USER: ${{ vars.GUARD_API_SSH_USER }}
-          GHCR_USERNAME: ${{ vars.GHCR_USERNAME || github.repository_owner }}
-          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          GHCR_USERNAME: ${{ github.actor }}
+          GHCR_TOKEN: ${{ github.token }}
           IMAGE_REF: ghcr.io/${{ github.repository }}/guard-api:${{ inputs.image_tag }}
           GUARD_API_DOMAIN: ${{ vars.GUARD_API_DOMAIN }}
           GATEWAY_CONTAINER: ${{ vars.GATEWAY_CONTAINER || 'molpha-gateway' }}
