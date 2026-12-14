@@ -159,6 +159,10 @@ test("a result that did not pass is refused", async () => {
   await assert.rejects(guardedSwapTx(conn, { result: lying, agent, swapInstructions: [] }), /CheckBlocked/);
   const other = result(1, { sourceId: "0x" + "00".repeat(32) });
   await assert.rejects(guardedSwapTx(conn, { result: other, agent, swapInstructions: [] }), /another source/);
+  // The gateway writes the attestation's hex without 0x (and case is not meaningful): the same id passes.
+  const bare = structuredClone(result(1));
+  bare.attestation.payload.sourceId = bare.attestation.payload.sourceId.replace(/^0x/i, "").toUpperCase();
+  await guardedSwapTx(conn, { result: bare, agent, swapInstructions: [] });
   const advisory = result(1, { request: { ...result().request, policy: undefined } });
   await assert.rejects(guardedSwapTx(conn, { result: advisory, agent, swapInstructions: [] }), /advisory/);
 });

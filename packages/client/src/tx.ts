@@ -267,7 +267,8 @@ export async function guardedSwapTx(connection: Pick<Connection, "getLatestBlock
   if (res.verdict?.code !== PASS || attestedOutcome(res) !== PASS) {
     throw new Error(`the check did not pass (${res.verdict?.name ?? "no verdict"}): guarded_open would fail with CheckBlocked`);
   }
-  if (res.attestation.payload.sourceId.toLowerCase() !== res.sourceId.toLowerCase()) {
+  // The gateway writes the attestation's hex without 0x; the API's sourceId has it. Compare the bytes.
+  if (Buffer.compare(hexBytes(res.attestation.payload.sourceId, 32, "attestation sourceId"), hexBytes(res.sourceId, 32, "sourceId")) !== 0) {
     throw new Error("the attestation is for another source than the result names");
   }
   const open = openArgs(res, o.agent, { agentIn: o.agentIn, agentOut: o.agentOut });
