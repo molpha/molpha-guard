@@ -44,6 +44,9 @@ jobs:
           HAS_RPC: ${{ secrets.SOLANA_RPC_URL != '' }}
           HAS_CG_KEY: ${{ secrets.CG_KEY != '' }}
           HAS_DELEGATE: ${{ secrets.SPONSOR_DELEGATE_KEY != '' }}
+          # Inputs come in as variables, never written into the script: a value like $(cmd) would run.
+          DEPLOY_ENVIRONMENT: ${{ inputs.environment }}
+          IMAGE_TAG: ${{ inputs.image_tag }}
         run: |
           missing=""
           for v in GUARD_API_HOST GUARD_API_SSH_USER GUARD_API_DOMAIN MOLPHA_PROGRAM_ID GUARD_PROGRAM_ID; do
@@ -58,7 +61,7 @@ jobs:
             [ "$HAS_DELEGATE" = "true" ] || missing="$missing SPONSOR_DELEGATE_KEY"
           fi
           if [ -n "$missing" ]; then
-            echo "::error::missing in environment ${{ inputs.environment }}:$missing"
+            echo "::error::missing in environment $DEPLOY_ENVIRONMENT:$missing"
             exit 1
           fi
           case "$GUARD_API_DOMAIN" in
@@ -67,8 +70,8 @@ jobs:
           case "$GATEWAY_CONTAINER" in
             *[!A-Za-z0-9_.-]*) echo "::error::GATEWAY_CONTAINER may only hold letters, digits, dots, underscores and hyphens"; exit 1 ;;
           esac
-          case "${{ inputs.image_tag }}" in
-            *[!A-Za-z0-9._-]*) echo "::error::image_tag may only hold letters, digits, dots, underscores and hyphens"; exit 1 ;;
+          case "$IMAGE_TAG" in
+            ""|*[!A-Za-z0-9._-]*) echo "::error::image_tag must be letters, digits, dots, underscores and hyphens"; exit 1 ;;
           esac
 
       - name: Configure SSH
