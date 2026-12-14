@@ -6,6 +6,12 @@
   "scripts": {
     "test": "pnpm -r test",
     "vectors": "pnpm --filter @molpha-guard/template vectors",
-    "check-secrets": "sh scripts/check-secrets.sh"
+    "check-secrets": "sh scripts/check-secrets.sh",
+    "changeset": "changeset",
+    "version-packages": "changeset version",
+    "release": "pnpm --filter @molpha/guard build && changeset publish"
+  },
+  "devDependencies": {
+    "@changesets/cli": "3.0.3"
   }
 }

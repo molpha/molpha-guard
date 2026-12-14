@@ -1,0 +1,82 @@
+name: Release
+
+# Publishes @molpha/guard (packages/client) with changesets. On main: with pending changesets, opens or
+# updates the "chore: release" PR (version bump + CHANGELOG); when that PR merges, publishes the new
+# version to npm through trusted publishing (OIDC, no token) with provenance. See docs/publish-client.md.
+
+on:
+  push:
+    branches:
+      - main
+
+concurrency: ${{ github.workflow }}-${{ github.ref }}
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Version and publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # changesets pushes the release branch and tags
+      pull-requests: write # changesets opens/updates the "chore: release" PR
+      id-token: write # npm trusted publishing
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: pnpm
+          # No registry-url: setup-node would write a placeholder auth token into .npmrc, and npm
+          # would then skip the OIDC exchange and publish anonymously (actions/setup-node#1551).
+
+      - name: Pin npm for trusted publishing
+        # 11.5.1 or newer for OIDC. Not 12: changeset publish runs `pnpm publish --no-git-checks`,
+        # which pnpm forwards to npm, and npm 12 rejects the unknown flag (as in molpha/sdk).
+        run: npm install -g npm@11.5.2
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck and test
+        run: |
+          pnpm --filter @molpha/guard typecheck
+          pnpm --filter @molpha/guard test
+
+      - name: Smoke-test the packed package
+        # What would ship must install into an empty project and load in plain Node.
+        run: |
+          set -euo pipefail
+          pnpm --filter @molpha/guard build
+          (cd packages/client && npm pack --pack-destination "$RUNNER_TEMP")
+          mkdir "$RUNNER_TEMP/smoke" && cd "$RUNNER_TEMP/smoke"
+          npm init -y >/dev/null && npm pkg set type=module
+          npm install --no-audit --no-fund "$RUNNER_TEMP"/molpha-guard-*.tgz
+          node --input-type=module -e '
+            import * as g from "@molpha/guard";
+            for (const f of ["check", "render", "info", "guardedSwapTx", "requestAuthDigest"]) {
+              if (typeof g[f] !== "function") throw new Error(`missing export ${f}`);
+            }
+            console.log("packed @molpha/guard loads; ROUND_TICK_MS =", g.ROUND_TICK_MS);
+          '
+
+      - name: Create release PR or publish
+        uses: changesets/action@v1.7.0
+        with:
+          version: pnpm version-packages
+          publish: pnpm release
+          commit: "chore: release"
+          title: "chore: release"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NPM_CONFIG_PROVENANCE: true
