@@ -8,6 +8,10 @@ PASS for that exact trade, the swap does not happen, whatever the agent does.
 
 Built for [Long Tail](https://superteam.fun/earn/hackathon/long-tail) (CoinGecko API × Superteam), Trading & Financial Markets track.
 
+**Try it in the browser: [molpha-guard-check.vercel.app](https://molpha-guard-check.vercel.app).** Pick a SOL → USDC trade
+and ask the oracle nodes for a live signed verdict: a fair trade gets PASS, a bad price or an oversized
+trade gets a BLOCK. The full swap runs in the demo below.
+
 ![The demo: CoinGecko's market, the nodes' signed PASS, and the guarded swap](docs/images/demo-swap.png)
 
 ## Run the demo
@@ -186,7 +190,7 @@ A round's public receipt: the signed value 1 is PASS, signed by 3 of the round's
 | [`packages/template`](packages/template) | The check sources and templates, and the test vectors in [`vectors`](vectors) |
 | [`packages/admin`](packages/admin), [`scripts/deploy`](scripts/deploy) | Deploy, templates, policies, aliases and hints |
 | [`packages/fork-demo`](packages/fork-demo) | The demo |
-| [`packages/check-page`](packages/check-page) | A web page that runs the check for a SOL → USDC trade |
+| [`packages/check-page`](packages/check-page) | The [check page](https://molpha-guard-check.vercel.app): runs the check for a SOL → USDC trade |
 | [`go/guardcheck`](go/guardcheck), [`go/guardapi`](go/guardapi) | Rendering in Go, and the Guard API ([deploy](docs/guard-api-deploy.md)) |
 
 Checks, as CI runs them:

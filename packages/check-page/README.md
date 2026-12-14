@@ -5,6 +5,8 @@ against the policy's rules, then ask Molpha's oracle nodes for a signed verdict 
 link to the round's public receipt. It runs the check only; the swap itself is in
 [`pnpm demo`](../fork-demo/README.md).
 
+Live at [molpha-guard-check.vercel.app](https://molpha-guard-check.vercel.app) (Vercel project `molpha-guard-check`, Molpha team).
+
 ```bash
 pnpm dev   # http://127.0.0.1:3000
 ```
