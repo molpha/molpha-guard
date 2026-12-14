@@ -212,6 +212,7 @@ export const meaning = (v: string) => MEANING[v] ?? v;
 // --- The swap on the fork ------------------------------------------------------------------------
 
 let surfpool: ChildProcess | undefined;
+// Vault token accounts already seeded on the fork, as "vault:mint".
 const mirrored = new Set<string>();
 let copiedOnce = false;
 
@@ -235,7 +236,7 @@ export async function swapOnFork(t: Trade, passed: CheckResult, agent: Keypair, 
   }
   const config = PublicKey.findProgramAddressSync([Buffer.from("config")], program)[0];
   await copy(config);
-  await copy(t.policy);
+  await copyPolicy(t.policy);
   await copy(new PublicKey(passed.accounts.template));
   await copy(new PublicKey(passed.accounts.registry));
   if (passed.accounts.hint) await copy(new PublicKey(passed.accounts.hint));
@@ -261,10 +262,11 @@ export async function swapOnFork(t: Trade, passed: CheckResult, agent: Keypair, 
   // fork's own swaps move it).
   for (const b of await vaultBalances(policy)) {
     const real = b.mint === t.inMint.toBase58() ? t.realIn : b.mint === t.outMint.toBase58() ? t.realOut : b.mint === WSOL.toBase58() ? b.mint : null;
-    if (!real || mirrored.has(real)) continue;
+    const seeded = `${vault.toBase58()}:${real}`;
+    if (!real || mirrored.has(seeded)) continue;
     const programId = real === t.realIn ? inProgram : real === t.realOut ? outProgram : TOKEN;
     await surfnet("surfnet_setTokenAccount", [vault.toBase58(), real, { amount: Number(b.raw) }, programId.toBase58()]);
-    mirrored.add(real);
+    mirrored.add(seeded);
   }
   await sendFork(agent, [
     createAtaIx(agent.publicKey, vault, realIn, inProgram),
@@ -374,6 +376,28 @@ function findSurfpool(): string | undefined {
 async function copy(address: PublicKey) {
   const a = (await devnet.getAccountInfo(address)) ?? fail(`${address.toBase58()} is not on devnet`);
   await surfnet("surfnet_setAccount", [address.toBase58(), { lamports: a.lamports, owner: a.owner.toBase58(), executable: a.executable, data: Buffer.from(a.data).toString("hex") }]);
+}
+
+// Where a policy's day, swaps_today and last_attestation_ms start (18 bytes): after the 8-byte
+// discriminator, owner, id, agent, paused, bump, vault_bump, the checks vec (38 bytes each) and
+// min_sig, max_age, drift, per_day.
+function policyCountersAt(d: Buffer): number {
+  return 83 + 4 + 38 * d.readUInt32LE(83) + 11;
+}
+
+// The policy as it is on devnet (the owner's rules, agent and pause), but with the fork's own counters
+// once the fork has swapped for it: those swaps never reach devnet, so copying devnet's counters would
+// reset the daily limit and the attestation clock on every swap.
+async function copyPolicy(address: PublicKey) {
+  const a = (await devnet.getAccountInfo(address)) ?? fail(`${address.toBase58()} is not on devnet`);
+  const data = Buffer.from(a.data);
+  const onFork = await fork.getAccountInfo(address).catch(() => null);
+  if (onFork && onFork.owner.equals(a.owner) && onFork.data.length >= 87) {
+    const from = policyCountersAt(Buffer.from(onFork.data));
+    const to = policyCountersAt(data);
+    if (from + 18 <= onFork.data.length && to + 18 <= data.length) Buffer.from(onFork.data).copy(data, to, from, from + 18);
+  }
+  await surfnet("surfnet_setAccount", [address.toBase58(), { lamports: a.lamports, owner: a.owner.toBase58(), executable: a.executable, data: data.toString("hex") }]);
 }
 
 async function surfnet(method: string, params: unknown[]) {
