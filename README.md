@@ -172,6 +172,8 @@ Price data by [CoinGecko](https://www.coingecko.com/en/api?utm_source=molpha-gua
 
 Devnet has no real market, so the devnet swap trades a test token; the mainnet fork shows real routes.
 
+A round's public receipt: the signed value 1 is PASS, signed by 3 of the round's 5 nodes.
+
 ![A round's public receipt](docs/images/round-receipt.png)
 
 ## Repository
