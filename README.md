@@ -186,6 +186,7 @@ A round's public receipt: the signed value 1 is PASS, signed by 3 of the round's
 | [`packages/template`](packages/template) | The check sources and templates, and the test vectors in [`vectors`](vectors) |
 | [`packages/admin`](packages/admin), [`scripts/deploy`](scripts/deploy) | Deploy, templates, policies, aliases and hints |
 | [`packages/fork-demo`](packages/fork-demo) | The demo |
+| [`packages/check-page`](packages/check-page) | A web page that runs the check for a SOL → USDC trade |
 | [`go/guardcheck`](go/guardcheck), [`go/guardapi`](go/guardapi) | Rendering in Go, and the Guard API ([deploy](docs/guard-api-deploy.md)) |
 
 Checks, as CI runs them:
@@ -208,7 +209,7 @@ Molpha's oracle network (nodes, gateway, its Solana program and the verifier) ex
 and is used as it is. **Everything in this repository was built from 1 December** (first commit on
 3 December): the check design and its templates, the Guard program, the Guard API with its sponsored
 checks (paid from a Molpha subscription through a delegate key, so a policy can offer free checks to its
-agents), the `@molpha/guard` client, the admin tools and the demo.
+agents), the `@molpha/guard` client, the admin tools, the demo and the check page.
 
 ## Limits
 

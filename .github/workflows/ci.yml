@@ -30,6 +30,7 @@ jobs:
       - run: pnpm --filter @molpha/guard typecheck
       - run: pnpm --filter @molpha/guard test
       - run: pnpm --filter @molpha-guard/fork-demo typecheck
+      - run: pnpm --filter @molpha-guard/check-page typecheck
 
   go:
     runs-on: ubuntu-latest
