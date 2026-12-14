@@ -211,6 +211,19 @@ importers:
         specifier: 5.9.3
         version: 5.9.3
 
+  packages/fork-demo:
+    dependencies:
+      '@solana/web3.js':
+        specifier: 1.98.4
+        version: 1.98.4(bufferutil@4.2.0)(typescript@5.9.3)(utf-8-validate@6.1.0)
+    devDependencies:
+      '@types/node':
+        specifier: 24.10.1
+        version: 24.10.1
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+
   packages/template:
     dependencies:
       '@molpha/sdk':
