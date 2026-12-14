@@ -2,13 +2,43 @@
   "name": "@molpha/guard",
   "version": "0.1.0",
   "description": "Molpha Guard client: run a Guard check through the Guard API and bracket a swap with guarded_open and guarded_close.",
+  "keywords": [
+    "molpha",
+    "guard",
+    "solana",
+    "oracle",
+    "swap"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/molpha/molpha-guard.git",
+    "directory": "packages/client"
+  },
   "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "exports": {
-    ".": "./src/index.ts"
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "scripts": {
     "test": "node --test test/*.test.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "build": "tsc -p tsconfig.build.json",
+    "prepack": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
     "@noble/curves": "2.4.0",
