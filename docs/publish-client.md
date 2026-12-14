@@ -75,21 +75,45 @@ console.log(r.check.familyName, r.request.signaturesRequired);
 
 ## Later versions (from GitHub Actions)
 
-npm lets you attach a trusted publisher only to a package that already exists, which is why the first
-version goes out by hand. After it does:
+`.github/workflows/release.yml` publishes later versions with changesets, as `sdk` and `mcp` do. npm logs
+the workflow in through OIDC, so no npm token is stored anywhere. npm lets you attach a trusted publisher
+only to a package that already exists, which is why the first version went out by hand.
 
-1. On npmjs.com, open the `@molpha/guard` package, then Settings, then Trusted publisher, and choose
-   GitHub Actions:
+### One-time setup on npmjs.com
+
+1. Open the `@molpha/guard` package, then Settings, then Trusted publisher, and choose GitHub Actions:
    - organization `molpha`
    - repository `molpha-guard`
    - workflow `release.yml`
-2. In the same settings, require two-factor authentication and disallow tokens, so only the workflow
-   and 2FA logins can publish.
-3. Add a `release.yml` that publishes with changesets, as `sdk` and `mcp` do:
-   - `permissions: id-token: write`;
-   - no `registry-url` in `actions/setup-node`, which would write a placeholder token over the OIDC
-     login;
-   - npm 11.5.1 or newer, as bundled with Node 24.
+   - no environment
+2. In the same settings, require two-factor authentication and disallow tokens, so only the workflow and
+   2FA logins can publish.
 
-   Each change then carries a changeset, and the workflow opens the version PR and publishes when it
-   merges, with provenance.
+Until step 1 is done, publishing a new version fails with a 404 from npm. A run with nothing to publish
+does not reach npm, so it passes.
+
+### Releasing a change
+
+1. In the PR that changes `packages/client`, add a changeset:
+
+   ```bash
+   pnpm changeset
+   ```
+
+   Pick `@molpha/guard`, the bump (patch, minor or major) and a line for the changelog, and commit the
+   file it writes under `.changeset/`. The private packages (`admin`, `template`) are never versioned.
+2. When the PR merges into `main`, the Release workflow opens or updates a "chore: release" PR. That PR
+   bumps `packages/client/package.json` and writes `packages/client/CHANGELOG.md`.
+3. Merging the "chore: release" PR runs the workflow again. It typechecks and tests the client, packs it
+   and loads the tarball in an empty project, then publishes the new version with provenance and tags
+   the release (`@molpha/guard@<version>`).
+
+A push to `main` with no pending changeset publishes nothing: `changeset publish` skips a version npm
+already has.
+
+### What the workflow needs
+
+- `permissions: id-token: write`, plus `contents` and `pull-requests: write` for the release PR.
+- No `registry-url` in `actions/setup-node`: it would write a placeholder token that stops the OIDC login.
+- npm 11.5.1 or newer for OIDC, but not 12: `changeset publish` runs `pnpm publish --no-git-checks`, and
+  npm 12 rejects that flag. The workflow pins npm 11.5.2, as `sdk` does.
