@@ -6,6 +6,8 @@
   "scripts": {
     "init": "node src/init.ts",
     "policy": "node src/policy.ts",
+    "alias": "node src/alias.ts",
+    "hint": "node src/hint.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

@@ -10,8 +10,10 @@ spends SOL. Only public keys and paths are printed, never key material.
 | `verify.sh` | Checks that the on-chain bytes are the local build and that the upgrade authority is the deployer. |
 | `init.sh [--yes]` | Creates the config, with the deployer as admin and curator. Sets an optional curator. Publishes every template of `vectors/render.json` at `TEMPLATE_VERSION`. |
 | `policy.sh --id N [--yes]` | Creates a policy with the default checks and prints its address. |
+| `alias.sh [--mint M --real R] [--yes]` | Lists the devnet mint aliases, or sets one (`set_alias`, signed by the admin). Checks that both mints have the same decimals, reading the real one on mainnet. |
+| `hint.sh [...] [--yes]` | Lists the curated hints, or sets one (`set_hint`) or removes one (`remove_hint`), signed by the curator. `--unlisted M --pool P` builds a cg.pool pin, reading the pool's base and quote from GeckoTerminal. |
 
-`init.sh` and `policy.sh` run the TypeScript in `packages/admin`, an Anchor 1.2.1 client over
+`init.sh`, `policy.sh`, `alias.sh` and `hint.sh` run the TypeScript in `packages/admin`, an Anchor 1.2.1 client over
 `target/idl/molpha_guard.json`. Run `pnpm install` once at the repository root first.
 
 ## Settings
@@ -20,6 +22,10 @@ spends SOL. Only public keys and paths are printed, never key material.
 | --- | --- | --- |
 | `DEPLOYER_KEYPAIR` | none, required | deploy, verify, init. This key pays fees, is the upgrade authority and becomes the Guard admin. It must be outside the repository. |
 | `POLICY_OWNER_KEYPAIR` | none, required | policy. This key owns the policy and its vault. |
+| `ADMIN_KEYPAIR` | `DEPLOYER_KEYPAIR` | alias. The Guard admin. |
+| `CURATOR_KEYPAIR` | `ADMIN_KEYPAIR` | hint. The Guard curator. |
+| `MAINNET_RPC_URL` | `https://api.mainnet-beta.solana.com` | alias. Where the real mint's decimals are read. |
+| `GECKOTERMINAL_URL` | `https://api.geckoterminal.com/api/v2` | hint. Where a pool's base and quote are read. |
 | `RPC_URL` | `https://api.devnet.solana.com` | all. Only the host is printed, because a URL may carry an API key. |
 | `SOLANA_BIN_DIR` | the `solana` on `PATH` | deploy. Deploying sBPF v3 needs solana-cli 4.x, e.g. `~/.local/share/solana/install/releases/4.1.1/solana-release/bin`. |
 | `GUARD_CURATOR` | the admin | init. The key that may set and remove hints. |
@@ -51,7 +57,12 @@ gateway also needs `GUARD_ENABLED=true` and `GUARD_PROGRAM_ID` set to the progra
   on the next run. If it was started with another length, it cannot be fixed and the run stops.
 - **Existing policies.** `policy.sh` never changes an existing policy; it prints it.
 - **Not set up by init.** Hints (`set_hint`, for the cg.pool checks of unlisted mints) and devnet mint
-  aliases (`set_alias`) are curated per token and are not part of init.
+  aliases (`set_alias`) are curated per token: `hint.sh` and `alias.sh` set them. Both simulate the
+  transaction in the dry run, so a plan the program would refuse stops there.
+- **Aliases and hints.** A devnet mint has no CoinGecko price, so every devnet token a policy trades
+  needs an alias to a mainnet mint with the same decimals. Hints name mainnet facts: the program looks
+  a hint up by the rendered mint, which on devnet is the alias's real mint. There is no instruction
+  that removes an alias; re-point it instead.
 - **Interrupted deploy.** The upload buffer keeps its SOL. `solana program show --buffers` lists it.
   Resume with `--buffer`, or refund it with `solana program close`.
 
