@@ -4,6 +4,7 @@
   "type": "module",
   "packageManager": "pnpm@12.8.1",
   "scripts": {
+    "demo": "node packages/fork-demo/src/demo.ts",
     "test": "pnpm -r test",
     "vectors": "pnpm --filter @molpha-guard/template vectors",
     "check-secrets": "sh scripts/check-secrets.sh",
