@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Molpha Guard: your policies</title>
+<meta name="description" content="Create a Guard policy on devnet: a vault your trading agent can swap from only when Molpha's oracle nodes sign that the trade passes your rules.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%230f1713'/><path d='M9 16.5l4.5 4.5L23 11.5' stroke='%23f08a3c' stroke-width='3.2' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ground: #0f1713;
+    --panel: #16211b;
+    --paper: #1b2821;
+    --line: #2b3b32;
+    --ink: #e7efe9;
+    --muted: #93a59a;
+    --action: #f08a3c;
+    --pass: #74d39c;
+    --block: #ff7b62;
+    --display: "Bricolage Grotesque", system-ui, sans-serif;
+    --body: "Instrument Sans", system-ui, sans-serif;
+    --hash: "JetBrains Mono", ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--ground); color: var(--ink); font: 16px/1.55 var(--body); -webkit-font-smoothing: antialiased; }
+  body { margin: 0; }
+  a { color: inherit; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); }
+  a:hover { text-decoration-color: currentColor; }
+  :focus-visible { outline: 2px solid var(--action); outline-offset: 3px; border-radius: 4px; }
+  [hidden] { display: none !important; }
+  .num { font-variant-numeric: tabular-nums; }
+  .hash { font-family: var(--hash); font-size: 0.82rem; word-break: break-all; }
+  .muted { color: var(--muted); }
+
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 28px; }
+  header.top { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 22px 0; border-bottom: 1px solid var(--line); }
+  .brand { font-family: var(--display); font-weight: 700; font-size: 1.15rem; letter-spacing: -0.01em; text-decoration: none; }
+  .brand span { color: var(--muted); font-weight: 500; }
+  nav.links { display: flex; gap: 22px; font-size: 0.95rem; color: var(--muted); align-items: center; }
+  nav.links a[aria-current="page"] { color: var(--ink); text-decoration: none; }
+
+  .intro { padding: 56px 0 32px; max-width: 760px; }
+  h1 { font-family: var(--display); font-weight: 700; font-size: clamp(2.1rem, 4.6vw, 3.4rem); line-height: 1.04; letter-spacing: -0.025em; margin: 0 0 18px; }
+  .intro p { color: var(--muted); font-size: 1.1rem; margin: 0; max-width: 64ch; }
+  h2 { font-family: var(--display); font-weight: 500; font-size: 1.25rem; letter-spacing: -0.01em; margin: 0 0 6px; }
+  h3 { font-family: var(--display); font-weight: 500; font-size: 1.05rem; margin: 0 0 4px; }
+
+  button { font: inherit; }
+  .go { border: 0; border-radius: 12px; padding: 13px 18px; background: var(--action); color: #1d1208; font-weight: 600; cursor: pointer; }
+  .go:disabled, .quiet:disabled { opacity: 0.55; cursor: progress; }
+  .quiet { border: 1px solid var(--line); border-radius: 10px; padding: 9px 14px; background: transparent; color: var(--ink); cursor: pointer; }
+  .quiet:hover { border-color: color-mix(in srgb, var(--action) 50%, var(--line)); }
+  .quiet.danger { color: var(--block); }
+
+  /* Wallet */
+  .connect { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 26px; max-width: 640px; margin-bottom: 64px; }
+  .connect p { color: var(--muted); margin: 0 0 16px; }
+  .wallets { display: flex; flex-wrap: wrap; gap: 10px; }
+  .wallets button { display: inline-flex; align-items: center; gap: 10px; }
+  .wallets img { width: 22px; height: 22px; border-radius: 5px; }
+  .who { display: flex; align-items: center; gap: 10px; font-size: 0.9rem; color: var(--muted); }
+  .who .hash { color: var(--ink); }
+
+  .stage { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: 28px; align-items: start; padding-bottom: 64px; }
+  .list { display: grid; gap: 10px; position: sticky; top: 20px; }
+  .list .head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; }
+  .pick { text-align: left; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; cursor: pointer; display: grid; gap: 2px; }
+  .pick:hover { border-color: color-mix(in srgb, var(--action) 50%, var(--line)); }
+  .pick[aria-current="true"] { border-color: var(--action); background: color-mix(in srgb, var(--action) 8%, var(--panel)); }
+  .pick b { font-family: var(--display); font-weight: 700; font-size: 1.1rem; }
+  .pick small { color: var(--muted); }
+  .new { border-style: dashed; color: var(--action); font-weight: 600; }
+  .balance { font-size: 0.88rem; color: var(--muted); margin: 6px 0 0; }
+
+  /* The policy sheet */
+  .sheet { background: var(--paper); border: 1px solid var(--line); border-radius: 18px; overflow: hidden; }
+  .sheet > section { padding: 24px 28px; }
+  .sheet > section + section { border-top: 1px dashed var(--line); }
+  .title { display: flex; justify-content: space-between; align-items: start; gap: 16px; flex-wrap: wrap; }
+  .title h2 { font-weight: 700; font-size: clamp(1.6rem, 3vw, 2.1rem); letter-spacing: -0.02em; line-height: 1.1; margin: 0 0 6px; }
+  .state { display: inline-block; font-weight: 600; font-size: 0.85rem; padding: 3px 10px; border-radius: 99px; border: 1px solid currentColor; margin-left: 10px; vertical-align: middle; }
+  .state.on { color: var(--pass); }
+  .state.off { color: var(--block); }
+  dl.facts { display: grid; grid-template-columns: 10em 1fr; gap: 8px 14px; margin: 14px 0 0; font-size: 0.95rem; }
+  dl.facts dt { color: var(--muted); }
+  dl.facts dd { margin: 0; min-width: 0; }
+
+  table.vault { width: 100%; border-collapse: collapse; margin: 12px 0 18px; }
+  table.vault td { padding: 8px 0; border-top: 1px solid var(--line); vertical-align: baseline; }
+  table.vault td:last-child { text-align: right; font-weight: 600; }
+  table.vault small { display: block; color: var(--muted); font-size: 0.84rem; }
+  .move { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto auto; gap: 10px; align-items: end; }
+
+  .field { display: grid; gap: 6px; }
+  .field label { font-size: 0.9rem; color: var(--muted); }
+  .input { display: flex; align-items: center; background: var(--ground); border: 1px solid var(--line); border-radius: 10px; padding: 0 12px; }
+  .input:focus-within { border-color: var(--action); }
+  .input input, .input select { flex: 1; min-width: 0; width: 100%; background: none; border: 0; color: var(--ink); font: 500 1rem var(--body); font-variant-numeric: tabular-nums; padding: 10px 0; outline: none; }
+  .input select option { background: var(--panel); }
+  .input span { color: var(--muted); font-size: 0.9rem; padding-left: 6px; white-space: nowrap; }
+  .input.key input { font: 0.88rem var(--hash); }
+  .note { font-size: 0.86rem; color: var(--muted); margin: 6px 0 0; }
+
+  /* Rules form */
+  fieldset.check { border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px 18px; margin: 0 0 14px; }
+  fieldset.check legend { padding: 0 6px; margin-left: -6px; }
+  fieldset.check legend label { display: flex; gap: 10px; align-items: center; font-family: var(--display); font-weight: 500; font-size: 1.05rem; cursor: pointer; }
+  fieldset.check input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--action); }
+  fieldset.check > p { margin: 0 0 12px; color: var(--muted); font-size: 0.92rem; }
+  fieldset.check[data-off] .grid { opacity: 0.4; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+  .actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 6px; }
+
+  ul.rules { list-style: none; margin: 10px 0 0; padding: 0; }
+  ul.rules li { display: grid; grid-template-columns: 12em 1fr; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 0.95rem; }
+  ul.rules li:first-child { border-top: 0; }
+  ul.rules li span:first-child { color: var(--muted); }
+  ul.rules li.group { grid-template-columns: 1fr; font-weight: 600; padding-top: 14px; }
+
+  ol.swaps { list-style: none; margin: 10px 0 0; padding: 0; }
+  ol.swaps li { display: grid; grid-template-columns: 1fr auto; gap: 4px 14px; padding: 9px 0; border-top: 1px solid var(--line); font-size: 0.95rem; }
+  ol.swaps li:first-child { border-top: 0; }
+  ol.swaps small { color: var(--muted); }
+
+  pre.config { background: var(--ground); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; overflow-x: auto; font: 0.82rem/1.5 var(--hash); margin: 10px 0 0; }
+
+  /* What the wallet is doing */
+  .status { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); max-width: min(640px, calc(100vw - 32px)); background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px 18px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45); display: flex; gap: 12px; align-items: baseline; z-index: 5; }
+  .status.bad { border-color: var(--block); }
+  .status.good { border-color: var(--pass); }
+  .status button { background: none; border: 0; color: var(--muted); cursor: pointer; padding: 0 0 0 6px; }
+
+  footer { border-top: 1px solid var(--line); padding: 22px 0 40px; color: var(--muted); font-size: 0.88rem; display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+
+  @media (max-width: 860px) {
+    .stage { grid-template-columns: 1fr; }
+    .list { position: static; }
+    .intro { padding-top: 36px; }
+    nav.links { gap: 14px; }
+    .sheet > section { padding: 20px; }
+    dl.facts { grid-template-columns: 1fr; gap: 2px; }
+    dl.facts dd { margin-bottom: 8px; }
+    ul.rules li { grid-template-columns: 1fr; gap: 0; }
+    .move { grid-template-columns: 1fr 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="/">Molpha Guard <span>devnet</span></a>
+    <nav class="links">
+      <a href="/">Check a swap</a>
+      <a href="/owner" aria-current="page">Your policies</a>
+      <a href="https://github.com/molpha/molpha-guard">GitHub</a>
+      <span class="who" id="who" hidden><span class="hash" id="whoKey"></span><button class="quiet" id="disconnect" type="button">Disconnect</button></span>
+    </nav>
+  </header>
+
+  <div class="intro">
+    <h1>Give your trading agent a vault, and the rules it swaps by</h1>
+    <p>A Guard policy keeps your tokens in a vault that only you can withdraw from. Your agent's key can swap from it, but every swap needs a verdict signed by Molpha's oracle nodes, and the Guard program refuses any swap the verdict blocks. Everything here runs on Solana devnet.</p>
+  </div>
+
+  <section class="connect" id="connect">
+    <h2>Connect a wallet</h2>
+    <p>Switch your wallet to devnet first. It pays a little devnet SOL for each change; <a href="https://faucet.solana.com">faucet.solana.com</a> gives you some.</p>
+    <div class="wallets" id="wallets"></div>
+    <p class="note" id="noWallet" hidden>No Solana wallet found in this browser. Install Phantom, Solflare or Backpack, then reload.</p>
+  </section>
+
+  <div class="stage" id="stage" hidden>
+    <aside class="list">
+      <div class="head"><h2>Your policies</h2></div>
+      <div id="policies" class="list"></div>
+      <button class="pick new" id="newPolicy" type="button">New policy</button>
+      <p class="balance" id="sol"></p>
+    </aside>
+
+    <main>
+      <!-- One policy -->
+      <article class="sheet" id="sheet" hidden>
+        <section>
+          <div class="title">
+            <div>
+              <h2 id="pTitle"></h2>
+              <a class="hash" id="pAddr" target="_blank" rel="noopener"></a>
+            </div>
+            <button class="quiet" id="pause" type="button"></button>
+          </div>
+          <dl class="facts">
+            <dt>Agent key</dt>
+            <dd><span class="hash" id="pAgent"></span> <button class="quiet" id="agentEdit" type="button" style="padding:3px 10px;margin-left:6px">Change</button>
+              <form id="agentForm" class="actions" hidden>
+                <div class="input key" style="flex:1"><input id="agentNew" name="agent" placeholder="the agent's public key" spellcheck="false" autocomplete="off" aria-label="New agent key"></div>
+                <button class="go" type="submit">Set agent</button>
+              </form>
+            </dd>
+            <dt>Swaps today</dt><dd class="num" id="pSwaps"></dd>
+            <dt>Sponsored checks</dt><dd class="num" id="pSponsor"></dd>
+          </dl>
+        </section>
+
+        <section>
+          <h3>Vault</h3>
+          <p class="note" style="margin:0">Tokens your agent swaps from. <span class="hash" id="pVault"></span></p>
+          <table class="vault"><tbody id="balances"></tbody></table>
+          <form class="move" id="moveForm">
+            <div class="field">
+              <label for="moveMint">Token</label>
+              <div class="input"><select id="moveMint"></select></div>
+            </div>
+            <div class="field">
+              <label for="moveAmount">Amount</label>
+              <div class="input"><input id="moveAmount" inputmode="decimal" autocomplete="off" placeholder="0.5"></div>
+            </div>
+            <button class="go" type="submit" data-act="deposit">Deposit</button>
+            <button class="quiet" type="submit" data-act="withdraw">Withdraw</button>
+          </form>
+          <div class="field" id="otherMintField" hidden style="margin-top:10px">
+            <label for="otherMint">Mint address</label>
+            <div class="input key"><input id="otherMint" spellcheck="false" autocomplete="off" placeholder="any SPL token on devnet"></div>
+          </div>
+          <p class="note">USDC here is Circle's devnet USDC (<a href="https://faucet.circle.com">faucet.circle.com</a>). Guard prices it as real USDC.</p>
+        </section>
+
+        <section>
+          <div class="title"><h3>Rules</h3><button class="quiet" id="rulesEdit" type="button">Edit rules</button></div>
+          <ul class="rules" id="rules"></ul>
+        </section>
+
+        <section>
+          <h3>Guarded swaps</h3>
+          <ol class="swaps" id="swaps"></ol>
+        </section>
+
+        <section>
+          <h3>Connect your agent</h3>
+          <p class="note" style="margin:0">The Guard MCP server gives an agent tools to read this policy, check a trade and run a guarded swap with its own key. Add it to Claude Code from a clone of the repo:</p>
+          <pre class="config" id="mcpCmd"></pre>
+          <p class="note">Its <code>guard_agent</code> tool prints the agent's public key: set it above with Change.</p>
+        </section>
+      </article>
+
+      <!-- Creating or editing rules -->
+      <form class="sheet" id="rulesForm" hidden novalidate>
+        <section>
+          <h2 id="formTitle">New policy</h2>
+          <p class="note" style="margin:0 0 16px" id="formNote">Pick what your agent may trade and how strict each check is. You can change everything later.</p>
+          <div class="field" id="agentField">
+            <label for="agent">Agent key</label>
+            <div class="input key"><input id="agent" spellcheck="false" autocomplete="off" placeholder="the public key your agent signs swaps with"></div>
+            <p class="note">The Guard MCP server's <code>guard_agent</code> tool prints one. Leave it as your own address to set it later.</p>
+          </div>
+        </section>
+        <section>
+          <fieldset class="check" id="aggSet">
+            <legend><label><input type="checkbox" id="aggOn" checked> Tokens CoinGecko lists</label></legend>
+            <p>Checked against CoinGecko's aggregate price and 24-hour volume. Covers SOL, USDC and most tokens.</p>
+            <div class="grid">
+              <div class="field"><label for="agg0">Price tolerance</label><div class="input"><input id="agg0" inputmode="numeric" value="150"><span>bps</span></div></div>
+              <div class="field"><label for="agg1">Largest trade</label><div class="input"><input id="agg1" inputmode="numeric" value="1000"><span>USD</span></div></div>
+              <div class="field"><label for="agg2">Oldest price</label><div class="input"><input id="agg2" inputmode="numeric" value="60"><span>seconds</span></div></div>
+              <div class="field"><label for="agg3">Lowest 24h volume</label><div class="input"><input id="agg3" inputmode="numeric" value="1000000"><span>USD</span></div></div>
+              <div class="field"><label for="agg4">Trade at most</label><div class="input"><input id="agg4" inputmode="numeric" value="10"><span>bps of volume</span></div></div>
+            </div>
+          </fieldset>
+          <fieldset class="check" id="poolSet">
+            <legend><label><input type="checkbox" id="poolOn" checked> Long-tail tokens</label></legend>
+            <p>For tokens CoinGecko lists only on-chain: checked against the pool Molpha pinned for the token (its price, reserve and recent trades).</p>
+            <div class="grid">
+              <div class="field"><label for="pool0">Price tolerance</label><div class="input"><input id="pool0" inputmode="numeric" value="150"><span>bps</span></div></div>
+              <div class="field"><label for="pool1">Largest trade</label><div class="input"><input id="pool1" inputmode="numeric" value="1000"><span>USD</span></div></div>
+              <div class="field"><label for="pool2">Oldest price</label><div class="input"><input id="pool2" inputmode="numeric" value="60"><span>seconds</span></div></div>
+              <div class="field"><label for="pool3">Lowest pool reserve</label><div class="input"><input id="pool3" inputmode="numeric" value="50000"><span>USD</span></div></div>
+              <div class="field"><label for="pool4">Trade at most</label><div class="input"><input id="pool4" inputmode="numeric" value="200"><span>bps of reserve</span></div></div>
+              <div class="field"><label for="pool5">Fewest trades</label><div class="input"><input id="pool5" inputmode="numeric" value="10"><span>in the last hour</span></div></div>
+            </div>
+          </fieldset>
+          <div class="grid">
+            <div class="field"><label for="minSig">Node signatures</label><div class="input"><input id="minSig" inputmode="numeric" value="3"><span>at least</span></div></div>
+            <div class="field"><label for="maxAge">Verdict valid for</label><div class="input"><input id="maxAge" inputmode="numeric" value="45"><span>seconds</span></div></div>
+            <div class="field"><label for="drift">Clock drift allowed</label><div class="input"><input id="drift" inputmode="numeric" value="30"><span>seconds</span></div></div>
+            <div class="field"><label for="perDay">Swaps per day</label><div class="input"><input id="perDay" inputmode="numeric" value="10"><span>at most</span></div></div>
+          </div>
+        </section>
+        <section class="actions">
+          <button class="go" type="submit" id="formSubmit">Create policy</button>
+          <button class="quiet" type="button" id="formCancel">Cancel</button>
+        </section>
+      </form>
+
+      <div class="sheet" id="empty" hidden><section><h2>No policies yet</h2><p class="muted" style="margin:0">Create one: it costs about 0.003 devnet SOL of rent, which comes back if Guard ever closes it.</p></section></div>
+    </main>
+  </div>
+
+  <footer>
+    <span>Molpha Guard on Solana devnet. Program <span class="hash">GHdJWu8oah7ALUKpbPwLHrbksYTd9KdNcjZ1BCsosVgg</span></span>
+    <a href="https://molpha.io">molpha.io</a>
+  </footer>
+</div>
+
+<div class="status" id="status" role="status" aria-live="polite" hidden><span id="statusText"></span><button type="button" id="statusClose" aria-label="Dismiss">✕</button></div>
+
+<script type="module" src="/owner.js"></script>
+</body>
+</html>
