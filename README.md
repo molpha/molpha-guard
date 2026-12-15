@@ -8,14 +8,13 @@ PASS for that exact trade, the swap does not happen, whatever the agent does.
 
 Built for [Long Tail](https://superteam.fun/earn/hackathon/long-tail) (CoinGecko API × Superteam), Trading & Financial Markets track.
 
-**Try it in the browser: [molpha-guard-check.vercel.app](https://molpha-guard-check.vercel.app).** Pick a SOL → USDC trade
-and ask the oracle nodes for a live signed verdict: a fair trade gets PASS, a bad price or an oversized
-trade gets a BLOCK. The full swap runs in the demo below.
+## Try it
 
-**Your own policy and agent: [molpha-guard-check.vercel.app/owner](https://molpha-guard-check.vercel.app/owner).**
-Connect a wallet on devnet, create a policy with the rules you pick, set your agent's key and deposit.
-Your agent then trades under that policy through the [Guard MCP server](packages/mcp/README.md), including
-long-tail tokens that CoinGecko lists only on-chain. See [Your policy, your agent](#your-policy-your-agent).
+| Time | What you get | Where |
+| --- | --- | --- |
+| 30 seconds | Pick a SOL → USDC trade and get a live verdict signed by the oracle nodes: PASS for a fair trade, a BLOCK for a bad price or an oversized trade. No wallet, nothing to install. | [molpha-guard-check.vercel.app](https://molpha-guard-check.vercel.app) |
+| 2 minutes | A guarded swap over a real Jupiter route on a local mainnet fork, then five swaps a compromised agent might try, each refused by the program. No keys, no wallet. | [`pnpm demo`](#run-the-demo) |
+| 10 minutes | Your own policy and vault on devnet, and an agent in Claude Code trading under it through the [Guard MCP server](packages/mcp/README.md), long-tail tokens included. | [Owner page](https://molpha-guard-check.vercel.app/owner), then [Your policy, your agent](#your-policy-your-agent) |
 
 ![The demo: CoinGecko's market, the nodes' signed PASS, and the guarded swap](docs/images/demo-swap.png)
 
@@ -44,7 +43,8 @@ pnpm install
 pnpm demo
 ```
 
-The demo starts Surfpool itself, runs for about a minute, and stops it at the end. It walks through seven
+The demo starts Surfpool itself, runs for about a minute, and stops it at the end. If a Surfpool fork is
+already running on port 8999, the demo uses it instead. It walks through seven
 steps, each with what it proves and its result:
 
 | Step | What you see |
@@ -144,8 +144,9 @@ A curator adds one with `packages/admin/src/hint.ts --unlisted <mint> --pool <po
 
 1. **The agent's key.** Run `node packages/mcp/src/call.ts guard_agent`. The Guard MCP server makes the
    agent a key on first use (at `~/.config/molpha-guard/agent.json`) and prints its public key.
-2. **The policy.** On the [owner page](https://molpha-guard-check.vercel.app/owner), connect a wallet on
-   devnet and create a policy:
+2. **The policy.** On the [owner page](https://molpha-guard-check.vercel.app/owner), connect a wallet
+   (Phantom, Solflare or Backpack) switched to devnet, with about 0.1 devnet SOL from
+   [faucet.solana.com](https://faucet.solana.com), and create a policy:
    - which checks apply: CoinGecko's aggregate price for listed tokens, the pinned pool for long-tail
      tokens, or both;
    - how strict each check is: price tolerance, largest trade, the floor for volume or reserve, and the
@@ -154,7 +155,9 @@ A curator adds one with `packages/admin/src/hint.ts --unlisted <mint> --pool <po
    - the agent's key.
    Then deposit SOL into the vault. The page shows the vault, the rules and the checks left today. You can
    pause the policy, change its agent or rules, and withdraw at any time.
-3. **The agent.** Add the MCP server to the agent, for example to Claude Code:
+3. **The agent.** Add the MCP server to the agent, for example to Claude Code, from the repository root
+   (the policy's address is on the owner page, under its title). `guard_swap` needs Surfpool installed,
+   as for the demo; it starts the fork itself.
 
 ```bash
 claude mcp add molpha-guard -e GUARD_POLICY=<your policy> -- node packages/mcp/src/server.ts
