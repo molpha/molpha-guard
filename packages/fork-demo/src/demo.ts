@@ -98,6 +98,7 @@ const USDC = new PublicKey("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v");
 const DEVNET_USDC = new PublicKey("4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU");
 const BPF_UPGRADEABLE = new PublicKey("BPFLoaderUpgradeab1e11111111111111111111111");
 const SYSVAR_INSTRUCTIONS = new PublicKey("Sysvar1nstructions1111111111111111111111111");
+const SYSVAR_CLOCK = new PublicKey("SysvarC1ock11111111111111111111111111111111");
 // Program names for the transaction trace.
 const LABELS: Record<string, string> = {
   ComputeBudget111111111111111111111111111111: "Compute budget",
@@ -293,6 +294,8 @@ step(
   "3. guarded_close  sweeps the USDC to the vault; refuses if it is below the checked minimum",
   "If any step fails, the whole transaction fails: the agent cannot keep the SOL or skip the check.",
 );
+const behind = await syncForkClock();
+if (behind > 0) ok(`moved the fork's clock forward ${behind} s to now ${dim("(a fork that has run for a while lags real time)")}`);
 const swapIx = await postJson(`${JUPITER_API}/swap-instructions`, {
   quoteResponse: quote,
   userPublicKey: agent.publicKey.toBase58(),
@@ -415,6 +418,7 @@ function rule(pass: boolean, name: string, text: string) {
 // --- refusals ---
 // open, the route, close, without the client's own checks (which would refuse these before the program can).
 async function rawTx(o: GuardedOpenArgs): Promise<VersionedTransaction> {
+  await syncForkClock();
   const { blockhash } = await fork.getLatestBlockhash("confirmed");
   const msg = new TransactionMessage({
     payerKey: agent.publicKey,
@@ -493,6 +497,16 @@ async function copy(what: string, address: PublicKey, edit?: (data: Buffer) => v
   await surfnet("surfnet_setAccount", [address.toBase58(), { lamports: a.lamports, owner: a.owner.toBase58(), executable: a.executable, data: data.toString("hex") }]);
   ok(`${what.padEnd(16)}${address.toBase58()} ${dim(`(${data.length.toLocaleString("en-US")} bytes, copied from devnet)`)}`);
   return data;
+}
+// The fork's clock is slot-based and falls behind real time while it runs (about 10 s a minute
+// on a laptop). The program refuses a verdict dated ahead of its clock (TimestampInFuture), so
+// before each guarded swap move the clock up to now. Returns how many seconds it moved.
+async function syncForkClock(): Promise<number> {
+  const clock = await fork.getAccountInfo(SYSVAR_CLOCK, "confirmed");
+  const behind = Math.floor(Date.now() / 1000) - (clock ? Number(clock.data.readBigInt64LE(32)) : 0);
+  if (behind <= 1) return 0;
+  await surfnet("surfnet_timeTravel", [{ absoluteTimestamp: Date.now() }]);
+  return behind;
 }
 async function surfnet(method: string, params: unknown[]) {
   const r = await fetch(FORK_RPC, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
