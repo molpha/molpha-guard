@@ -35,6 +35,7 @@ export const OWNER_PAGE = process.env.OWNER_PAGE || "https://molpha-guard-check.
 const APP = GUARD_API.includes("guard-api-dev.") ? "https://app-dev.molpha.io" : "https://app.molpha.io";
 const BPF_UPGRADEABLE = new PublicKey("BPFLoaderUpgradeab1e11111111111111111111111");
 const SYSVAR_INSTRUCTIONS = new PublicKey("Sysvar1nstructions1111111111111111111111111");
+const SYSVAR_CLOCK = new PublicKey("SysvarC1ock11111111111111111111111111111111");
 
 export const devnet = new Connection(DEVNET_RPC, "confirmed");
 const fork = new Connection(FORK_RPC, "confirmed");
@@ -280,6 +281,7 @@ export async function swapOnFork(t: Trade, passed: CheckResult, agent: Keypair, 
     fail(`the vault holds ${fmt(inBefore, t.inDecimals)} ${label(t.inMint.toBase58())}, less than the ${fmt(t.inAmount, t.inDecimals)} to swap: the owner deposits at ${OWNER_PAGE}`);
   }
 
+  await syncForkClock();
   const swapIx = await postJson(`${JUPITER_API}/swap-instructions`, {
     quoteResponse: t.quote,
     userPublicKey: agent.publicKey.toBase58(),
@@ -398,6 +400,15 @@ async function copyPolicy(address: PublicKey) {
     if (from + 18 <= onFork.data.length && to + 18 <= data.length) Buffer.from(onFork.data).copy(data, to, from, from + 18);
   }
   await surfnet("surfnet_setAccount", [address.toBase58(), { lamports: a.lamports, owner: a.owner.toBase58(), executable: a.executable, data: data.toString("hex") }]);
+}
+
+// The fork's clock is slot-based and falls behind real time while it runs (about 10 s a minute
+// on a laptop). The program refuses a verdict dated ahead of its clock (TimestampInFuture), so
+// before each guarded swap move the clock up to now.
+async function syncForkClock() {
+  const clock = await fork.getAccountInfo(SYSVAR_CLOCK, "confirmed");
+  const behind = Math.floor(Date.now() / 1000) - (clock ? Number(clock.data.readBigInt64LE(32)) : 0);
+  if (behind > 1) await surfnet("surfnet_timeTravel", [{ absoluteTimestamp: Date.now() }]);
 }
 
 async function surfnet(method: string, params: unknown[]) {
