@@ -4,3 +4,7 @@ packages:
 allowBuilds:
   bufferutil: false
   utf-8-validate: false
+# rpc-websockets (pulled in by @solana/web3.js) require()s uuid; uuid 14 is ESM only, which the Vercel
+# runtime refuses to require(). uuid 11 still ships a CommonJS build.
+overrides:
+  rpc-websockets>uuid: 11.1.0
